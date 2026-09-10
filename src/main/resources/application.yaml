@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: opspilot-api
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/opspilot}
+    username: ${SPRING_DATASOURCE_USERNAME:opspilot}
+    password: ${SPRING_DATASOURCE_PASSWORD:opspilot}
+
+  jpa:
+    hibernate:
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
+
+    properties:
+      hibernate:
+        format_sql: true
+
+  flyway:
+    enabled: true
+
+server:
+  port: 8080
