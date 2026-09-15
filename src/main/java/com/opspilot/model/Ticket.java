@@ -36,26 +36,29 @@ import java.util.UUID;
         )
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Ticket {
+public class Ticket implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_tickets_tenant")
     )
     private Tenant tenant;
+
+    @Getter(AccessLevel.NONE)
+    @Column(
+            name = "tenant_id",
+            insertable = false,
+            updatable = false
+    )
+    private UUID tenantId;
 
     @Getter(AccessLevel.NONE)
     @Column(name = "service_id")
@@ -82,7 +85,7 @@ public class Ticket {
     private ManagedService service;
 
     @Getter(AccessLevel.NONE)
-    @Column(name = "requester_id", nullable = false)
+    @Column(name = "requester_id", nullable = false, updatable = false)
     private UUID requesterId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -214,41 +217,42 @@ public class Ticket {
     private Instant updatedAt;
 
     public Ticket(
-            Tenant tenant,
             User requester,
             String title,
             String description,
             TicketType type,
-            TicketPriority priority,
-            TicketStatus status
+            TicketPriority priority
     ) {
-        this.tenant = tenant;
-        this.tenantId = tenant.getId();
+        this.tenant = requester.getTenant();
         this.requester = requester;
         this.requesterId = requester.getId();
         this.title = title;
         this.description = description;
         this.type = type;
         this.priority = priority;
-        this.status = status;
+        this.status = TicketStatus.OPEN;
     }
 
     public void relateTo(ManagedService service) {
+        validateSameTenant(service);
         this.service = service;
         this.serviceId = service == null ? null : service.getId();
     }
 
-    public void assignTo(User user) {
-        assignedUser = user;
-        assignedUserId = user == null ? null : user.getId();
+    public void assignToUser(User user) {
+        validateSameTenant(user);
+        this.assignedUser = user;
+        this.assignedUserId = user == null ? null : user.getId();
     }
 
-    public void assignTo(Team team) {
-        assignedTeam = team;
-        assignedTeamId = team == null ? null : team.getId();
+    public void assignToTeam(Team team) {
+        validateSameTenant(team);
+        this.assignedTeam = team;
+        this.assignedTeamId = team == null ? null : team.getId();
     }
 
     public void applySla(SlaPolicy slaPolicy, Instant firstResponseDueAt, Instant resolutionDueAt) {
+        validateSameTenant(slaPolicy);
         this.slaPolicy = slaPolicy;
         this.slaPolicyId = slaPolicy == null ? null : slaPolicy.getId();
         this.firstResponseDueAt = firstResponseDueAt;
@@ -257,7 +261,6 @@ public class Ticket {
 
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         synchronizeRelationIds();
         Instant now = Instant.now();
         if (createdAt == null) {

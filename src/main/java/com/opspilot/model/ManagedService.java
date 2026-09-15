@@ -33,26 +33,29 @@ import java.util.UUID;
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class ManagedService {
+public class ManagedService implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_services_tenant")
     )
     private Tenant tenant;
+
+    @Getter(AccessLevel.NONE)
+    @Column(
+            name = "tenant_id",
+            insertable = false,
+            updatable = false
+    )
+    private UUID tenantId;
 
     @Column(name = "name", nullable = false, length = 150)
     private String name;
@@ -70,17 +73,35 @@ public class ManagedService {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    public ManagedService(Tenant tenant, String name, String description, ServiceStatus status) {
+    public ManagedService(Tenant tenant, String name, String description) {
         this.tenant = tenant;
-        this.tenantId = tenant.getId();
         this.name = name;
         this.description = description;
-        this.status = status;
+        this.status = ServiceStatus.ACTIVE;
+    }
+
+    public void rename(String name) {
+        this.name = name;
+    }
+
+    public void updateDescription(String description) {
+        this.description = description;
+    }
+
+    public void activate() {
+        this.status = ServiceStatus.ACTIVE;
+    }
+
+    public void deactivate() {
+        this.status = ServiceStatus.INACTIVE;
+    }
+
+    public void putInMaintenance() {
+        this.status = ServiceStatus.MAINTENANCE;
     }
 
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         Instant now = Instant.now();
         if (createdAt == null) {
             createdAt = now;

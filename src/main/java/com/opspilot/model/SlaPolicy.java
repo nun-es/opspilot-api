@@ -33,26 +33,29 @@ import java.util.UUID;
         )
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class SlaPolicy {
+public class SlaPolicy implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_sla_policies_tenant")
     )
     private Tenant tenant;
+
+    @Getter(AccessLevel.NONE)
+    @Column(
+            name = "tenant_id",
+            insertable = false,
+            updatable = false
+    )
+    private UUID tenantId;
 
     @Column(name = "name", nullable = false, length = 100)
     private String name;
@@ -83,8 +86,8 @@ public class SlaPolicy {
             Integer firstResponseMinutes,
             Integer resolutionMinutes
     ) {
+        validateTimes(firstResponseMinutes, resolutionMinutes);
         this.tenant = tenant;
-        this.tenantId = tenant.getId();
         this.name = name;
         this.priority = priority;
         this.firstResponseMinutes = firstResponseMinutes;
@@ -92,9 +95,39 @@ public class SlaPolicy {
         this.active = true;
     }
 
+    public void activate() {
+        this.active = true;
+    }
+
+    public void deactivate() {
+        this.active = false;
+    }
+
+    private void validateTimes(
+            int firstResponseMinutes,
+            int resolutionMinutes
+    ) {
+        if (firstResponseMinutes <= 0) {
+            throw new IllegalArgumentException(
+                    "First response time must be greater than zero"
+            );
+        }
+
+        if (resolutionMinutes <= 0) {
+            throw new IllegalArgumentException(
+                    "Resolution time must be greater than zero"
+            );
+        }
+
+        if (resolutionMinutes < firstResponseMinutes) {
+            throw new IllegalArgumentException(
+                    "Resolution time cannot be shorter than first response time"
+            );
+        }
+    }
+
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         Instant now = Instant.now();
         if (createdAt == null) {
             createdAt = now;

@@ -24,22 +24,17 @@ import java.util.UUID;
 @Immutable
 @Table(name = "ticket_history")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class TicketHistory {
+public class TicketHistory implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_ticket_history_tenant")
     )
@@ -108,24 +103,8 @@ public class TicketHistory {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public static TicketHistory record(Tenant tenant, Ticket ticket, User user, String action) {
-        return new TicketHistory(tenant, ticket, user, action, null, null, null);
-    }
-
-    public static TicketHistory fieldChange(
-            Tenant tenant,
-            Ticket ticket,
-            User user,
-            String action,
-            String fieldName,
-            String oldValue,
-            String newValue
-    ) {
-        return new TicketHistory(tenant, ticket, user, action, fieldName, oldValue, newValue);
-    }
 
     private TicketHistory(
-            Tenant tenant,
             Ticket ticket,
             User user,
             String action,
@@ -133,10 +112,10 @@ public class TicketHistory {
             String oldValue,
             String newValue
     ) {
-        this.tenant = tenant;
-        this.tenantId = tenant.getId();
+        this.tenant = ticket.getTenant();
         this.ticket = ticket;
         this.ticketId = ticket.getId();
+        validateSameTenant(user);
         this.user = user;
         this.userId = user == null ? null : user.getId();
         this.action = action;
@@ -145,13 +124,28 @@ public class TicketHistory {
         this.newValue = newValue;
     }
 
+    public static TicketHistory create(
+            Ticket ticket,
+            User user,
+            String action,
+            String fieldName,
+            String oldValue,
+            String newValue
+    ) {
+        return new TicketHistory(
+                ticket,
+                user,
+                action,
+                fieldName,
+                oldValue,
+                newValue
+        );
+    }
+
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
-        ticketId = ticket.getId();
-        userId = user == null ? null : user.getId();
-        if (createdAt == null) {
-            createdAt = Instant.now();
-        }
+        this.ticketId = ticket.getId();
+        this.userId = user == null ? null : user.getId();
+        this.createdAt = Instant.now();
     }
 }

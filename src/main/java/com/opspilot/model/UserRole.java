@@ -36,22 +36,18 @@ public class UserRole {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_user_roles_tenant")
     )
     private Tenant tenant;
 
     @Getter(AccessLevel.NONE)
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -78,6 +74,7 @@ public class UserRole {
     @JoinColumn(
             name = "role_id",
             nullable = false,
+            updatable = false,
             foreignKey = @ForeignKey(name = "fk_user_roles_role")
     )
     private Role role;
@@ -85,17 +82,15 @@ public class UserRole {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public UserRole(Tenant tenant, User user, Role role) {
-        this.tenant = tenant;
-        this.tenantId = tenant.getId();
+    public UserRole(User user, Role role) {
         this.user = user;
+        this.tenant = user.getTenant();
         this.userId = user.getId();
         this.role = role;
     }
 
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         userId = user.getId();
         if (createdAt == null) {
             createdAt = Instant.now();

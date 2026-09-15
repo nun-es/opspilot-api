@@ -23,29 +23,24 @@ import java.util.UUID;
 @Entity
 @Table(name = "ticket_comments")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class TicketComment {
+public class TicketComment implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_ticket_comments_tenant")
     )
     private Tenant tenant;
 
     @Getter(AccessLevel.NONE)
-    @Column(name = "ticket_id", nullable = false)
+    @Column(name = "ticket_id", nullable = false, updatable = false)
     private UUID ticketId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -69,7 +64,7 @@ public class TicketComment {
     private Ticket ticket;
 
     @Getter(AccessLevel.NONE)
-    @Column(name = "author_id", nullable = false)
+    @Column(name = "author_id", nullable = false, updatable = false)
     private UUID authorId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -104,10 +99,10 @@ public class TicketComment {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    public TicketComment(Tenant tenant, Ticket ticket, User author, String content, boolean internal) {
-        this.tenant = tenant;
-        this.tenantId = tenant.getId();
+    public TicketComment(Ticket ticket, User author, String content, boolean internal) {
+        this.tenant = ticket.getTenant();
         this.ticket = ticket;
+        validateSameTenant(author);
         this.ticketId = ticket.getId();
         this.author = author;
         this.authorId = author.getId();
@@ -117,7 +112,6 @@ public class TicketComment {
 
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         synchronizeRelationIds();
         Instant now = Instant.now();
         if (createdAt == null) {
@@ -130,7 +124,6 @@ public class TicketComment {
 
     @PreUpdate
     private void preUpdate() {
-        synchronizeRelationIds();
         updatedAt = Instant.now();
     }
 

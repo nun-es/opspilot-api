@@ -33,26 +33,29 @@ import java.util.UUID;
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class User {
+public class User implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_users_tenant")
     )
     private Tenant tenant;
+
+    @Getter(AccessLevel.NONE)
+    @Column(
+            name = "tenant_id",
+            insertable = false,
+            updatable = false
+    )
+    private UUID tenantId;
 
     @Column(name = "name", nullable = false, length = 150)
     private String name;
@@ -81,7 +84,6 @@ public class User {
             UserStatus status
     ) {
         this.tenant = tenant;
-        this.tenantId = tenant.getId();
         this.name = name;
         this.email = email;
         this.passwordHash = passwordHash;
@@ -98,7 +100,6 @@ public class User {
 
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         Instant now = Instant.now();
         if (createdAt == null) {
             createdAt = now;

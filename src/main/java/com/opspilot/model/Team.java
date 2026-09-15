@@ -29,26 +29,29 @@ import java.util.UUID;
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Team {
+public class Team implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_teams_tenant")
     )
     private Tenant tenant;
+
+    @Getter(AccessLevel.NONE)
+    @Column(
+            name = "tenant_id",
+            insertable = false,
+            updatable = false
+    )
+    private UUID tenantId;
 
     @Column(name = "name", nullable = false, length = 100)
     private String name;
@@ -64,14 +67,20 @@ public class Team {
 
     public Team(Tenant tenant, String name, String description) {
         this.tenant = tenant;
-        this.tenantId = tenant.getId();
         this.name = name;
+        this.description = description;
+    }
+
+    public void rename(String name) {
+        this.name = name;
+    }
+
+    public void updateDescription(String description) {
         this.description = description;
     }
 
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         Instant now = Instant.now();
         if (createdAt == null) {
             createdAt = now;

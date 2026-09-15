@@ -29,29 +29,24 @@ import java.util.UUID;
         )
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class TeamMember {
+public class TeamMember implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Getter(AccessLevel.NONE)
-    @Column(name = "tenant_id", nullable = false, updatable = false)
-    private UUID tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
             name = "tenant_id",
             nullable = false,
-            insertable = false,
             updatable = false,
             foreignKey = @ForeignKey(name = "fk_team_members_tenant")
     )
     private Tenant tenant;
 
     @Getter(AccessLevel.NONE)
-    @Column(name = "team_id", nullable = false)
+    @Column(name = "team_id", nullable = false, updatable = false)
     private UUID teamId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -75,7 +70,7 @@ public class TeamMember {
     private Team team;
 
     @Getter(AccessLevel.NONE)
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -101,9 +96,9 @@ public class TeamMember {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public TeamMember(Tenant tenant, Team team, User user) {
-        this.tenant = tenant;
-        this.tenantId = tenant.getId();
+    public TeamMember(Team team, User user) {
+        this.tenant = user.getTenant();
+        validateSameTenant(user);
         this.team = team;
         this.teamId = team.getId();
         this.user = user;
@@ -112,7 +107,6 @@ public class TeamMember {
 
     @PrePersist
     private void prePersist() {
-        tenantId = tenant.getId();
         teamId = team.getId();
         userId = user.getId();
         if (createdAt == null) {
