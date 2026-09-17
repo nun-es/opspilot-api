@@ -1,10 +1,21 @@
 package com.opspilot.service;
 
+import com.opspilot.dto.request.CreateOrganizationRequest;
+import com.opspilot.dto.response.CreateOrganizationResponse;
+import com.opspilot.enums.RoleName;
+import com.opspilot.exception.OrganizationAlreadyExistsException;
 import com.opspilot.mapper.OrganizationMapper;
+import com.opspilot.model.Role;
+import com.opspilot.model.Tenant;
+import com.opspilot.model.User;
+import com.opspilot.model.UserRole;
 import com.opspilot.repository.RoleRepository;
 import com.opspilot.repository.TenantRepository;
 import com.opspilot.repository.UserRepository;
 import com.opspilot.repository.UserRoleRepository;
+import com.opspilot.util.EmailNormalizer;
+import com.opspilot.util.SlugGenerator;
+import jakarta.transaction.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +41,24 @@ public class OrganizationService {
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
         this.passwordEncoder = passwordEncoder;
+    }
+
+    @Transactional
+    public CreateOrganizationResponse createOrganization(CreateOrganizationRequest createOrganizationRequest) {
+        String slug = SlugGenerator.generate(createOrganizationRequest.organizationName());
+        if (tenantRepository.existsBySlug(slug)) {
+            throw new OrganizationAlreadyExistsException(
+                    "Organization already exists"
+            );
+        }
+        String emailNormalized = EmailNormalizer.normalize(createOrganizationRequest.adminEmail());
+        String passwordHash = passwordEncoder.encode(createOrganizationRequest.adminPassword());
+        Tenant tenantCreated = tenantRepository.save(new Tenant(createOrganizationRequest.organizationName(), slug));
+        User userCreated = userRepository.save(new User(tenantCreated, createOrganizationRequest.adminName(), emailNormalized, passwordHash));
+        Role adminRole = roleRepository.findByName(RoleName.ADMIN).orElseThrow(() -> new IllegalStateException("Admin role not found"));
+        userRoleRepository.save(new UserRole(userCreated, adminRole));
+
+        return organizationMapper.toResponse(tenantCreated, userCreated);
     }
 
 

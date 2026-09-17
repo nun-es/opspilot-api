@@ -1,21 +1,7 @@
 package com.opspilot.model;
 
 import com.opspilot.enums.UserStatus;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.ForeignKey;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -80,14 +66,13 @@ public class User implements TenantScoped {
             Tenant tenant,
             String name,
             String email,
-            String passwordHash,
-            UserStatus status
+            String passwordHash
     ) {
         this.tenant = tenant;
         this.name = name;
         this.email = email;
         this.passwordHash = passwordHash;
-        this.status = status;
+        this.status = UserStatus.ACTIVE;
     }
 
     public void activate() {
