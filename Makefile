@@ -10,6 +10,9 @@ up:
 down:
 	$(DOCKER_COMPOSE) down
 
+down-v:
+	$(DOCKER_COMPOSE) down -v
+
 logs:
 	$(DOCKER_COMPOSE) logs -f
 
