@@ -56,4 +56,21 @@ class OrganizationControllerTest {
                         .value("igor@email.com"));
     }
 
+    @Test
+    void shouldReturnBadRequestWhenRequestIsInvalid() throws Exception {
+        CreateOrganizationRequest request =
+                new CreateOrganizationRequest(
+                        "",
+                        "",
+                        "email-invalido",
+                        "123"
+                );
+
+        mockMvc.perform(
+                        post("/api/v1/organizations")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request))
+                )
+                .andExpect(status().isBadRequest());
+    }
 }
