@@ -3,6 +3,7 @@ package com.opspilot.controller;
 import com.opspilot.config.SecurityConfig;
 import com.opspilot.dto.request.CreateOrganizationRequest;
 import com.opspilot.dto.response.CreateOrganizationResponse;
+import com.opspilot.exception.OrganizationAlreadyExistsException;
 import com.opspilot.service.OrganizationService;
 import com.opspilot.testdata.OrganizationTestData;
 import org.junit.jupiter.api.Test;
@@ -72,5 +73,24 @@ class OrganizationControllerTest {
                                 .content(objectMapper.writeValueAsString(request))
                 )
                 .andExpect(status().isBadRequest());
+    }
+    @Test
+    void shouldReturnConflictWhenOrganizationAlreadyExists() throws Exception {
+        CreateOrganizationRequest request =
+                OrganizationTestData.validRequest();
+
+        when(organizationService.createOrganization(request))
+                .thenThrow(
+                        new OrganizationAlreadyExistsException(
+                                "Organization already exists"
+                        )
+                );
+
+        mockMvc.perform(
+                        post("/api/v1/organizations")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request))
+                )
+                .andExpect(status().isConflict());
     }
 }
