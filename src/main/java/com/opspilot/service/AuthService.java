@@ -1,6 +1,6 @@
 package com.opspilot.service;
 
-import com.opspilot.config.JwtService;
+import com.opspilot.config.jwt.JwtService;
 import com.opspilot.dto.request.LoginRequest;
 import com.opspilot.dto.response.LoginResponse;
 import org.springframework.security.authentication.AuthenticationManager;
