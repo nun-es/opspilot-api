@@ -1,4 +1,4 @@
-package com.opspilot.config.jwt;
+package com.opspilot.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

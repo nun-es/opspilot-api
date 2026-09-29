@@ -1,4 +1,4 @@
-package com.opspilot.config;
+package com.opspilot.security;
 
 import com.opspilot.enums.UserStatus;
 import com.opspilot.model.User;

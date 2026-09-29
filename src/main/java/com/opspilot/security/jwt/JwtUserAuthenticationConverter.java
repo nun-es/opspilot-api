@@ -1,4 +1,4 @@
-package com.opspilot.config.jwt;
+package com.opspilot.security.jwt;
 
 import org.jspecify.annotations.NonNull;
 import org.springframework.core.convert.converter.Converter;

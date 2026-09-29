@@ -1,8 +1,8 @@
-package com.opspilot.config.jwt;
+package com.opspilot.security.jwt;
 
-import com.opspilot.config.AuthenticationUser;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
+import com.opspilot.security.AuthenticationUser;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -12,9 +12,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import java.time.Instant;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class JwtUserAuthenticationConverterTest {
 

@@ -1,6 +1,6 @@
 package com.opspilot.config;
 
-import com.opspilot.config.jwt.JwtUserAuthenticationConverter;
+import com.opspilot.security.jwt.JwtUserAuthenticationConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;

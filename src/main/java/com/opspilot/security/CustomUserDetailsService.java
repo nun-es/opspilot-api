@@ -1,4 +1,4 @@
-package com.opspilot.config;
+package com.opspilot.security;
 
 import com.opspilot.model.User;
 import com.opspilot.repository.UserRepository;

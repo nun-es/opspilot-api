@@ -1,4 +1,4 @@
-package com.opspilot.config.jwt;
+package com.opspilot.security.jwt;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;

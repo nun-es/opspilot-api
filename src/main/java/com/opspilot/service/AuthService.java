@@ -1,11 +1,11 @@
 package com.opspilot.service;
 
-import com.opspilot.config.jwt.JwtService;
 import com.opspilot.dto.request.LoginRequest;
 import com.opspilot.dto.response.LoginResponse;
 import com.opspilot.dto.response.MeResponse;
 import com.opspilot.mapper.AuthMapper;
 import com.opspilot.model.User;
+import com.opspilot.security.jwt.JwtService;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;

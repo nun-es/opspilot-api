@@ -1,9 +1,9 @@
 package com.opspilot.controller;
 
-import com.opspilot.config.AuthenticationUser;
 import com.opspilot.dto.request.LoginRequest;
 import com.opspilot.dto.response.LoginResponse;
 import com.opspilot.dto.response.MeResponse;
+import com.opspilot.security.AuthenticationUser;
 import com.opspilot.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
