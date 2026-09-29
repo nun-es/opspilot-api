@@ -1,5 +1,6 @@
 package com.opspilot.controller;
 
+import com.opspilot.config.AuthenticationUser;
 import com.opspilot.dto.request.LoginRequest;
 import com.opspilot.dto.response.LoginResponse;
 import com.opspilot.dto.response.MeResponse;
@@ -7,7 +8,6 @@ import com.opspilot.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -28,7 +28,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal Jwt jwt) {
-        return ResponseEntity.ok(authService.me(jwt.getSubject()));
+    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal AuthenticationUser principal) {
+        return ResponseEntity.ok(authService.me(principal.getUser()));
     }
 }
