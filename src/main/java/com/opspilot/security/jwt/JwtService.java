@@ -1,12 +1,17 @@
 package com.opspilot.security.jwt;
 
+import com.opspilot.model.User;
+import com.opspilot.security.AuthenticationUser;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
 
 @Service
 public class JwtService {
@@ -20,11 +25,29 @@ public class JwtService {
     public String generateToken(Authentication authentication) {
         Instant now = Instant.now();
 
+        AuthenticationUser principal = (AuthenticationUser) authentication.getPrincipal();
+
+        User user = principal.getUser();
+
+        List<String> roles = authentication
+                .getAuthorities()
+                .stream()
+                .map(GrantedAuthority::getAuthority)
+                .filter(Objects::nonNull)
+                .filter(authority -> authority.startsWith("ROLE_"))
+                .map(authority -> authority.replace("ROLE_", ""))
+                .toList();
+
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("opspilot")
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(3600))
-                .subject(authentication.getName())
+                .subject(user.getId().toString())
+                .claim(
+                        "tenantId",
+                        user.getTenant().getId().toString()
+                )
+                .claim("roles", roles)
                 .build();
 
         return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
