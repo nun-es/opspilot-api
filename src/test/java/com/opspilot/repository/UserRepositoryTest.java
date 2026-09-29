@@ -1,5 +1,6 @@
 package com.opspilot.repository;
 
+import com.opspilot.enums.UserStatus;
 import com.opspilot.integration.PostgresIntegrationTest;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
@@ -33,7 +34,8 @@ class UserRepositoryTest extends PostgresIntegrationTest {
                 tenant,
                 "Igor Nunes",
                 "igor@email.com",
-                "hashed-password"
+                "hashed-password",
+                UserStatus.ACTIVE
         );
 
         userRepository.save(user);

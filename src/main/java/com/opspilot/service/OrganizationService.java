@@ -3,6 +3,7 @@ package com.opspilot.service;
 import com.opspilot.dto.request.CreateOrganizationRequest;
 import com.opspilot.dto.response.CreateOrganizationResponse;
 import com.opspilot.enums.RoleName;
+import com.opspilot.enums.UserStatus;
 import com.opspilot.exception.OrganizationAlreadyExistsException;
 import com.opspilot.mapper.OrganizationMapper;
 import com.opspilot.model.Role;
@@ -54,7 +55,7 @@ public class OrganizationService {
         String emailNormalized = EmailNormalizer.normalize(createOrganizationRequest.adminEmail());
         String passwordHash = passwordEncoder.encode(createOrganizationRequest.adminPassword());
         Tenant tenantCreated = tenantRepository.save(new Tenant(createOrganizationRequest.organizationName(), slug));
-        User userCreated = userRepository.save(new User(tenantCreated, createOrganizationRequest.adminName(), emailNormalized, passwordHash));
+        User userCreated = userRepository.save(new User(tenantCreated, createOrganizationRequest.adminName(), emailNormalized, passwordHash, UserStatus.ACTIVE));
         Role adminRole = roleRepository.findByName(RoleName.ADMIN).orElseThrow(() -> new IllegalStateException("Admin role not found"));
         userRoleRepository.save(new UserRole(userCreated, adminRole));
 

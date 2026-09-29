@@ -26,7 +26,8 @@ class AuthenticationUserTest {
                 new Tenant("OpsPilot", "opspilot"),
                 "User",
                 "user@opspilot.com",
-                passwordEncoder.encode("password")
+                passwordEncoder.encode("password"),
+                UserStatus.ACTIVE
         );
         AuthenticationUser authenticationUser = new AuthenticationUser(
                 user,
@@ -97,7 +98,8 @@ class AuthenticationUserTest {
                 new Tenant("OpsPilot", "opspilot"),
                 "User",
                 "user@opspilot.com",
-                "password-hash"
+                "password-hash",
+                UserStatus.ACTIVE
         );
     }
 }

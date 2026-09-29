@@ -1,5 +1,6 @@
 package com.opspilot.security.jwt;
 
+import com.opspilot.enums.UserStatus;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
 import com.opspilot.security.AuthenticationUser;
@@ -22,7 +23,8 @@ class JwtUserAuthenticationConverterTest {
                 new Tenant("OpsPilot", "opspilot"),
                 "User",
                 "user@opspilot.com",
-                "password-hash"
+                "password-hash",
+                UserStatus.ACTIVE
         );
         AuthenticationUser authenticationUser = new AuthenticationUser(
                 user,

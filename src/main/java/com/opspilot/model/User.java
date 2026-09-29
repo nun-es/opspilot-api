@@ -49,7 +49,7 @@ public class User implements TenantScoped {
     @Column(name = "email", nullable = false, length = 255)
     private String email;
 
-    @Column(name = "password_hash", nullable = false, length = 255)
+    @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
@@ -66,13 +66,26 @@ public class User implements TenantScoped {
             Tenant tenant,
             String name,
             String email,
-            String passwordHash
+            UserStatus status
+    ) {
+        this.tenant = tenant;
+        this.name = name;
+        this.email = email;
+        this.status = status;
+    }
+
+    public User(
+            Tenant tenant,
+            String name,
+            String email,
+            String passwordHash,
+            UserStatus status
     ) {
         this.tenant = tenant;
         this.name = name;
         this.email = email;
         this.passwordHash = passwordHash;
-        this.status = UserStatus.ACTIVE;
+        this.status = status;
     }
 
     public void activate() {
@@ -81,6 +94,10 @@ public class User implements TenantScoped {
 
     public void block() {
         status = UserStatus.BLOCKED;
+    }
+
+    public void invited() {
+        status = UserStatus.INVITED;
     }
 
     @PrePersist
