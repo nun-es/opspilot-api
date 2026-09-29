@@ -28,7 +28,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal AuthenticationUser principal) {
-        return ResponseEntity.ok(authService.me(principal.getUser()));
+    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal AuthenticationUser authenticationUser) {
+        return ResponseEntity.ok(authService.me(authenticationUser.getUser()));
     }
 }
