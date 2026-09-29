@@ -27,6 +27,10 @@ public class JwtService {
 
         AuthenticationUser principal = (AuthenticationUser) authentication.getPrincipal();
 
+        if (principal == null) {
+            throw new IllegalStateException("Authenticated principal not found");
+        }
+        
         User user = principal.getUser();
 
         List<String> roles = authentication
