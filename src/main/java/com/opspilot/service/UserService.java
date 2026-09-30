@@ -4,6 +4,8 @@ import com.opspilot.dto.request.UserRequest;
 import com.opspilot.dto.response.UserResponse;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.mapper.UserMapper;
+import com.opspilot.messaging.event.UserInvitationEvent;
+import com.opspilot.messaging.producer.UserInvitationProducer;
 import com.opspilot.model.Role;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
@@ -27,13 +29,17 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final TenantRepository tenantRepository;
     private final UserRoleRepository userRoleRepository;
+    private final UserInvitationProducer userInvitationProducer;
+    private final UserInvitationService userInvitationService;
 
-    public UserService(UserRepository userRepository, UserMapper userMapper, RoleRepository roleRepository, TenantRepository tenantRepository, UserRoleRepository userRoleRepository) {
+    public UserService(UserRepository userRepository, UserMapper userMapper, RoleRepository roleRepository, TenantRepository tenantRepository, UserRoleRepository userRoleRepository, UserInvitationProducer userInvitationProducer, UserInvitationService userInvitationService) {
         this.userRepository = userRepository;
         this.userMapper = userMapper;
         this.roleRepository = roleRepository;
         this.tenantRepository = tenantRepository;
         this.userRoleRepository = userRoleRepository;
+        this.userInvitationProducer = userInvitationProducer;
+        this.userInvitationService = userInvitationService;
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -46,6 +52,12 @@ public class UserService {
         User userCreated = userRepository.save(new User(tenant, userRequest.name(), emailNormalized, UserStatus.INVITED));
 
         userRoleRepository.save(new UserRole(userCreated, role));
+
+        String invitationToken = userInvitationService.createInvitation(userCreated);
+
+        UserInvitationEvent event = new UserInvitationEvent(userCreated.getId(), userCreated.getName(), userCreated.getEmail(), invitationToken);
+
+        userInvitationProducer.publish(event);
 
         return userMapper.toResponse(userCreated);
 
