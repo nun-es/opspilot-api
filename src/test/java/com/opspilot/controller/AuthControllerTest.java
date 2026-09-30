@@ -1,0 +1,142 @@
+package com.opspilot.controller;
+
+import com.opspilot.config.SecurityConfig;
+import com.opspilot.dto.request.ActivateAccountRequest;
+import com.opspilot.dto.request.LoginRequest;
+import com.opspilot.dto.response.LoginResponse;
+import com.opspilot.dto.response.MeResponse;
+import com.opspilot.dto.response.TenantResponse;
+import com.opspilot.enums.UserStatus;
+import com.opspilot.model.Tenant;
+import com.opspilot.model.User;
+import com.opspilot.security.AuthenticationUser;
+import com.opspilot.service.AuthService;
+import com.opspilot.service.UserInvitationService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(AuthController.class)
+@Import(SecurityConfig.class)
+class AuthControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private AuthService authService;
+    @MockitoBean
+    private UserInvitationService invitationService;
+    @MockitoBean
+    private UserDetailsService userDetailsService;
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    @Test
+    void shouldAllowAnonymousLoginAndReturnToken() throws Exception {
+        LoginRequest request = new LoginRequest("user@opspilot.com", "password");
+        when(authService.login(request)).thenReturn(new LoginResponse("signed-jwt"));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").value("signed-jwt"));
+    }
+
+    @Test
+    void shouldRejectInvalidLoginPayloadBeforeCallingService() throws Exception {
+        LoginRequest request = new LoginRequest("not-an-email", "");
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void shouldAllowAnonymousAccountActivation() throws Exception {
+        ActivateAccountRequest request = new ActivateAccountRequest("invitation-token", "strong-password");
+
+        mockMvc.perform(post("/api/v1/auth/activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNoContent());
+
+        verify(invitationService).activateAccount(request.token(), request.password());
+    }
+
+    @Test
+    void shouldRejectBlankTokenAndShortPassword() throws Exception {
+        ActivateAccountRequest request = new ActivateAccountRequest("", "short");
+
+        mockMvc.perform(post("/api/v1/auth/activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(invitationService);
+    }
+
+    @Test
+    void shouldRequireAuthenticationForCurrentUser() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/me"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldReturnCurrentAuthenticatedDomainUser() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        Tenant tenant = new Tenant("OpsPilot", "opspilot");
+        ReflectionTestUtils.setField(tenant, "id", tenantId);
+        User user = new User(tenant, "Admin", "admin@opspilot.com", "hash", UserStatus.ACTIVE);
+        AuthenticationUser principal = new AuthenticationUser(
+                user,
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
+        );
+        MeResponse response = new MeResponse(
+                user.getName(),
+                user.getEmail(),
+                user.getStatus(),
+                new TenantResponse(tenantId, tenant.getName(), tenant.getSlug(), Instant.now(), Instant.now())
+        );
+        when(authService.me(user)).thenReturn(response);
+        UsernamePasswordAuthenticationToken authentication = UsernamePasswordAuthenticationToken.authenticated(
+                principal,
+                null,
+                principal.getAuthorities()
+        );
+
+        mockMvc.perform(get("/api/v1/auth/me").with(authentication(authentication)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("admin@opspilot.com"))
+                .andExpect(jsonPath("$.tenant.id").value(tenantId.toString()));
+
+        verify(authService).me(user);
+    }
+}
