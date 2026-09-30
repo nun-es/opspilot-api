@@ -115,4 +115,9 @@ public class User implements TenantScoped {
     private void preUpdate() {
         updatedAt = Instant.now();
     }
+
+    public void activate(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.status = UserStatus.ACTIVE;
+    }
 }
