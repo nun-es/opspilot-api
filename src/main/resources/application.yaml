@@ -18,5 +18,27 @@ spring:
   flyway:
     enabled: true
 
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${RABBIT_USER:opspilot}
+    password: ${RABBIT_PASS:opspilot}
+
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+app:
+  frontend-url: ${APP_FRONTEND_URL:http://localhost:3000}
+
 server:
   port: ${SERVER_PORT:8080}

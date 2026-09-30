@@ -1,0 +1,48 @@
+package com.opspilot.messaging.config;
+
+import com.opspilot.messaging.event.UserInvitationEvent;
+import org.junit.jupiter.api.Test;
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.DirectExchange;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.support.converter.MessageConverter;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RabbitConfigTest {
+
+    private final RabbitConfig config = new RabbitConfig();
+
+    @Test
+    void shouldDeclareDurableQueueExchangeAndCorrectBinding() {
+        Queue queue = config.userInvitationQueue();
+        DirectExchange exchange = config.opspilotExchange();
+        Binding binding = config.userInvitationBinding(queue, exchange);
+
+        assertEquals(RabbitConfig.USER_INVITATION_QUEUE, queue.getName());
+        assertTrue(queue.isDurable());
+        assertEquals(RabbitConfig.OPSPILOT_EXCHANGE, exchange.getName());
+        assertTrue(exchange.isDurable());
+        assertEquals(queue.getName(), binding.getDestination());
+        assertEquals(exchange.getName(), binding.getExchange());
+        assertEquals(RabbitConfig.USER_INVITED_ROUTING_KEY, binding.getRoutingKey());
+    }
+
+    @Test
+    void shouldSerializeAndDeserializeInvitationEventAsJson() {
+        MessageConverter converter = config.messageConverter();
+        UserInvitationEvent event = new UserInvitationEvent(
+                UUID.randomUUID(), "User", "user@opspilot.com", "token"
+        );
+
+        Message message = converter.toMessage(event, new MessageProperties());
+        Object decoded = converter.fromMessage(message);
+
+        assertEquals("application/json", message.getMessageProperties().getContentType());
+        assertEquals(event, decoded);
+    }
+}
