@@ -17,8 +17,6 @@ public class UserInvitationConsumer {
 
     @RabbitListener(queues = RabbitConfig.USER_INVITATION_QUEUE)
     public void consume(UserInvitationEvent event) {
-        System.out.println("CONSUMIDO: " + event.email());
         emailService.sendInvitation(event.email(), event.name(), event.invitationToken());
-
     }
 }

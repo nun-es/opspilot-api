@@ -15,8 +15,6 @@ public class UserInvitationProducer {
     }
 
     public void publish(UserInvitationEvent event) {
-        System.out.println("PUBLICANDO: " + event.email());
         rabbitTemplate.convertAndSend(RabbitConfig.OPSPILOT_EXCHANGE, RabbitConfig.USER_INVITED_ROUTING_KEY, event);
-        System.out.println("PUBLICADO: " + event.email());
     }
 }
