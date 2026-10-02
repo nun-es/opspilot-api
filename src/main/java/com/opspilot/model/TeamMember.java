@@ -97,7 +97,7 @@ public class TeamMember implements TenantScoped {
     private Instant createdAt;
 
     public TeamMember(Team team, User user) {
-        this.tenant = user.getTenant();
+        this.tenant = team.getTenant();
         validateSameTenant(user);
         this.team = team;
         this.teamId = team.getId();

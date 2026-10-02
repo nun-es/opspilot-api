@@ -14,4 +14,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @EntityGraph(attributePaths = "tenant")
     Optional<User> findByEmailIgnoreCase(String email);
+
+    Optional<User> findByIdAndTenantId(UUID id, UUID tenantId);
 }
