@@ -2,6 +2,13 @@ package com.opspilot.exception.handler;
 
 import com.opspilot.exception.EmailAlreadyInUseException;
 import com.opspilot.exception.OrganizationAlreadyExistsException;
+import com.opspilot.exception.TeamAlreadyExistsException;
+import com.opspilot.exception.TeamMemberAlreadyExistsException;
+import com.opspilot.exception.TeamMemberNotFoundException;
+import com.opspilot.exception.TeamNotFoundException;
+import com.opspilot.exception.TenantMismatchException;
+import com.opspilot.exception.TenantNotFoundException;
+import com.opspilot.exception.UserNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -47,6 +54,38 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 "Invalid request",
                 "One or more fields are invalid"
+        );
+    }
+
+    @ExceptionHandler({TeamAlreadyExistsException.class, TeamMemberAlreadyExistsException.class})
+    public ProblemDetail handleTeamConflict(RuntimeException exception) {
+        return buildProblem(
+                HttpStatus.CONFLICT,
+                "Resource already exists",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler({
+            TeamNotFoundException.class,
+            TeamMemberNotFoundException.class,
+            TenantNotFoundException.class,
+            UserNotFoundException.class
+    })
+    public ProblemDetail handleResourceNotFound(RuntimeException exception) {
+        return buildProblem(
+                HttpStatus.NOT_FOUND,
+                "Resource not found",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(TenantMismatchException.class)
+    public ProblemDetail handleTenantMismatch(TenantMismatchException exception) {
+        return buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "Tenant mismatch",
+                exception.getMessage()
         );
     }
 
