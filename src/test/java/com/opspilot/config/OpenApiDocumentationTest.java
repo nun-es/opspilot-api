@@ -1,0 +1,111 @@
+package com.opspilot.config;
+
+import com.opspilot.controller.AuthController;
+import com.opspilot.controller.OrganizationController;
+import com.opspilot.controller.TeamController;
+import com.opspilot.controller.TeamMemberController;
+import com.opspilot.controller.UserController;
+import com.opspilot.service.AuthService;
+import com.opspilot.service.OrganizationService;
+import com.opspilot.service.TeamMemberService;
+import com.opspilot.service.TeamService;
+import com.opspilot.service.UserInvitationService;
+import com.opspilot.service.UserService;
+import org.junit.jupiter.api.Test;
+import org.springdoc.core.configuration.SpringDocConfiguration;
+import org.springdoc.core.configuration.SpringDocSecurityConfiguration;
+import org.springdoc.core.properties.SpringDocConfigProperties;
+import org.springdoc.core.properties.SwaggerUiConfigProperties;
+import org.springdoc.core.properties.SwaggerUiOAuthProperties;
+import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
+import org.springdoc.webmvc.ui.SwaggerConfig;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest({
+        AuthController.class,
+        OrganizationController.class,
+        UserController.class,
+        TeamController.class,
+        TeamMemberController.class
+})
+@Import({SecurityConfig.class, OpenApiConfig.class})
+@ImportAutoConfiguration({
+        SpringDocConfiguration.class,
+        SpringDocSecurityConfiguration.class,
+        SpringDocWebMvcConfiguration.class,
+        SpringDocConfigProperties.class,
+        SwaggerConfig.class,
+        SwaggerUiConfigProperties.class,
+        SwaggerUiOAuthProperties.class
+})
+class OpenApiDocumentationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private AuthService authService;
+    @MockitoBean
+    private UserInvitationService userInvitationService;
+    @MockitoBean
+    private OrganizationService organizationService;
+    @MockitoBean
+    private UserService userService;
+    @MockitoBean
+    private TeamService teamService;
+    @MockitoBean
+    private TeamMemberService teamMemberService;
+    @MockitoBean
+    private UserDetailsService userDetailsService;
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    @Test
+    void shouldExposeDocumentedEndpointsAndBearerAuthentication() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.title").value("OpsPilot API"))
+                .andExpect(jsonPath("$.info.version").value("v1"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/activate'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/activate'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/me'].get.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/organizations'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/organizations'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/users'].post.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/teams'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/teams'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/teams'].post.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/TeamRequest"))
+                .andExpect(jsonPath("$.paths['/api/v1/teams'].post.responses['201'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/TeamResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}'].get.parameters[0].name").value("teamId"))
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}'].get.parameters[0].in").value("path"))
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}'].delete").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}/members'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}/members'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}/members/{userId}'].delete").exists());
+    }
+
+    @Test
+    void shouldExposeSwaggerUiWithoutAuthentication() throws Exception {
+        mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().is3xxRedirection());
+    }
+}
