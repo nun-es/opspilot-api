@@ -2,11 +2,13 @@ package com.opspilot.config;
 
 import com.opspilot.controller.AuthController;
 import com.opspilot.controller.OrganizationController;
+import com.opspilot.controller.ManagedServiceController;
 import com.opspilot.controller.TeamController;
 import com.opspilot.controller.TeamMemberController;
 import com.opspilot.controller.UserController;
 import com.opspilot.service.AuthService;
 import com.opspilot.service.OrganizationService;
+import com.opspilot.service.ManagedServiceService;
 import com.opspilot.service.TeamMemberService;
 import com.opspilot.service.TeamService;
 import com.opspilot.service.UserInvitationService;
@@ -37,7 +39,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         OrganizationController.class,
         UserController.class,
         TeamController.class,
-        TeamMemberController.class
+        TeamMemberController.class,
+        ManagedServiceController.class
 })
 @Import({SecurityConfig.class, OpenApiConfig.class})
 @ImportAutoConfiguration({
@@ -66,6 +69,8 @@ class OpenApiDocumentationTest {
     private TeamService teamService;
     @MockitoBean
     private TeamMemberService teamMemberService;
+    @MockitoBean
+    private ManagedServiceService managedServiceService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -100,7 +105,18 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}'].delete").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}/members'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}/members'].post").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}/members/{userId}'].delete").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/teams/{teamId}/members/{userId}'].delete").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/services'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/services'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/services'].post.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/ManagedServiceRequest"))
+                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}'].delete").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}/status'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}/status'].patch.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/ManagedServiceStatusRequest"))
+                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}/status'].patch.security[0].bearerAuth").isArray());
     }
 
     @Test

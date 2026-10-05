@@ -49,7 +49,8 @@ public class OpenApiConfig {
                         new Tag().name("Organizations").description("Organization creation"),
                         new Tag().name("Users").description("Organization user management"),
                         new Tag().name("Teams").description("Organization team management"),
-                        new Tag().name("Team Members").description("Team membership management")
+                        new Tag().name("Team Members").description("Team membership management"),
+                        new Tag().name("Managed Services").description("Organization managed service management")
                 ));
     }
 
