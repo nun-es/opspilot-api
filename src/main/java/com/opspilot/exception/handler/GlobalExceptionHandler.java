@@ -1,6 +1,8 @@
 package com.opspilot.exception.handler;
 
 import com.opspilot.exception.EmailAlreadyInUseException;
+import com.opspilot.exception.ManagedServiceAlreadyExistsException;
+import com.opspilot.exception.ManagedServiceNotFoundException;
 import com.opspilot.exception.OrganizationAlreadyExistsException;
 import com.opspilot.exception.TeamAlreadyExistsException;
 import com.opspilot.exception.TeamMemberAlreadyExistsException;
@@ -13,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -57,8 +60,12 @@ public class GlobalExceptionHandler {
         );
     }
 
-    @ExceptionHandler({TeamAlreadyExistsException.class, TeamMemberAlreadyExistsException.class})
-    public ProblemDetail handleTeamConflict(RuntimeException exception) {
+    @ExceptionHandler({
+            TeamAlreadyExistsException.class,
+            TeamMemberAlreadyExistsException.class,
+            ManagedServiceAlreadyExistsException.class
+    })
+    public ProblemDetail handleResourceConflict(RuntimeException exception) {
         return buildProblem(
                 HttpStatus.CONFLICT,
                 "Resource already exists",
@@ -66,9 +73,19 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail handleUnreadableMessage(HttpMessageNotReadableException exception) {
+        return buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "Invalid request",
+                "The request body is invalid or contains an unsupported value"
+        );
+    }
+
     @ExceptionHandler({
             TeamNotFoundException.class,
             TeamMemberNotFoundException.class,
+            ManagedServiceNotFoundException.class,
             TenantNotFoundException.class,
             UserNotFoundException.class
     })
