@@ -14,6 +14,12 @@ public interface SlaPolicyRepository extends JpaRepository<SlaPolicy, UUID> {
 
     Optional<SlaPolicy> findByIdAndTenantId(UUID id, UUID tenantId);
 
+    Optional<SlaPolicy> findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+            UUID tenantId,
+            UUID managedServiceId,
+            TicketPriority priority
+    );
+
     boolean existsByTenantIdAndManagedServiceIdAndPriority(
             UUID tenantId,
             UUID managedServiceId,
