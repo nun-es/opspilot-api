@@ -1,0 +1,504 @@
+package com.opspilot.service;
+
+import com.opspilot.dto.request.CreateTicketRequest;
+import com.opspilot.dto.request.UpdateTicketRequest;
+import com.opspilot.dto.response.TicketResponse;
+import com.opspilot.enums.TicketPriority;
+import com.opspilot.enums.TicketStatus;
+import com.opspilot.enums.TicketType;
+import com.opspilot.enums.UserStatus;
+import com.opspilot.exception.ManagedServiceNotFoundException;
+import com.opspilot.exception.SlaPolicyNotFoundException;
+import com.opspilot.exception.TeamNotFoundException;
+import com.opspilot.exception.TicketNotFoundException;
+import com.opspilot.exception.UserNotFoundException;
+import com.opspilot.mapper.TicketMapper;
+import com.opspilot.model.ManagedService;
+import com.opspilot.model.SlaPolicy;
+import com.opspilot.model.Team;
+import com.opspilot.model.Tenant;
+import com.opspilot.model.Ticket;
+import com.opspilot.model.User;
+import com.opspilot.repository.ManagedServiceRepository;
+import com.opspilot.repository.SlaPolicyRepository;
+import com.opspilot.repository.TeamRepository;
+import com.opspilot.repository.TicketRepository;
+import com.opspilot.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class TicketServiceTest {
+
+    @Mock
+    private TicketRepository ticketRepository;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private ManagedServiceRepository managedServiceRepository;
+    @Mock
+    private TeamRepository teamRepository;
+    @Mock
+    private SlaPolicyRepository slaPolicyRepository;
+    @Mock
+    private TicketMapper ticketMapper;
+
+    private TicketService ticketService;
+
+    @BeforeEach
+    void setUp() {
+        ticketService = new TicketService(
+                ticketRepository,
+                userRepository,
+                managedServiceRepository,
+                teamRepository,
+                slaPolicyRepository,
+                ticketMapper
+        );
+    }
+
+    @Test
+    void shouldCreateTicketInsideJwtTenantAndApplyActiveSla() {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        Tenant tenant = tenant(tenantId);
+        User requester = user(tenant, requesterId);
+        ManagedService managedService = managedService(tenant, serviceId);
+        Team team = team(tenant, teamId);
+        SlaPolicy slaPolicy = new SlaPolicy(
+                tenant,
+                managedService,
+                "High incidents",
+                TicketPriority.HIGH,
+                30,
+                240
+        );
+        CreateTicketRequest request = request(serviceId, teamId);
+        TicketResponse expected = new TicketResponse(
+                UUID.randomUUID(),
+                request.title(),
+                request.description(),
+                request.type(),
+                request.priority(),
+                TicketStatus.OPEN,
+                serviceId,
+                requesterId,
+                null,
+                teamId,
+                UUID.randomUUID(),
+                Instant.now(),
+                null,
+                Instant.now(),
+                null,
+                null,
+                Instant.now(),
+                Instant.now()
+        );
+
+        when(userRepository.findByIdAndTenantId(requesterId, tenantId))
+                .thenReturn(Optional.of(requester));
+        when(managedServiceRepository.findByIdAndTenantId(serviceId, tenantId))
+                .thenReturn(Optional.of(managedService));
+        when(teamRepository.findByIdAndTenantId(teamId, tenantId))
+                .thenReturn(Optional.of(team));
+        when(slaPolicyRepository.findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+                tenantId, serviceId, TicketPriority.HIGH
+        )).thenReturn(Optional.of(slaPolicy));
+        when(ticketRepository.save(any(Ticket.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(ticketMapper.toResponse(any(Ticket.class))).thenReturn(expected);
+
+        Instant before = Instant.now();
+        TicketResponse actual = ticketService.create(request, tenantId, requesterId);
+        Instant after = Instant.now();
+
+        assertSame(expected, actual);
+        ArgumentCaptor<Ticket> captor = ArgumentCaptor.forClass(Ticket.class);
+        verify(ticketRepository).save(captor.capture());
+        Ticket created = captor.getValue();
+        assertSame(requester, created.getRequester());
+        assertSame(managedService, created.getService());
+        assertSame(team, created.getAssignedTeam());
+        assertSame(slaPolicy, created.getSlaPolicy());
+        assertEquals("Error processing payment", created.getTitle());
+        assertEquals("Payment returns error 500", created.getDescription());
+        assertEquals(TicketType.INCIDENT, created.getType());
+        assertEquals(TicketPriority.HIGH, created.getPriority());
+        assertEquals(TicketStatus.OPEN, created.getStatus());
+        assertEquals(Duration.ofMinutes(210), Duration.between(
+                created.getFirstResponseDueAt(),
+                created.getResolutionDueAt()
+        ));
+        assertTrue(!created.getFirstResponseDueAt().isBefore(before.plus(Duration.ofMinutes(30)))
+                && !created.getFirstResponseDueAt().isAfter(after.plus(Duration.ofMinutes(30))));
+        assertTrue(!created.getResolutionDueAt().isBefore(before.plus(Duration.ofMinutes(240)))
+                && !created.getResolutionDueAt().isAfter(after.plus(Duration.ofMinutes(240))));
+    }
+
+    @Test
+    void shouldRejectRequesterOutsideJwtTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        when(userRepository.findByIdAndTenantId(requesterId, tenantId))
+                .thenReturn(Optional.empty());
+
+        assertThrows(UserNotFoundException.class, () -> ticketService.create(
+                request(UUID.randomUUID(), UUID.randomUUID()), tenantId, requesterId
+        ));
+
+        verify(ticketRepository, never()).save(any());
+        verifyNoInteractions(
+                managedServiceRepository, teamRepository, slaPolicyRepository, ticketMapper
+        );
+    }
+
+    @Test
+    void shouldRejectManagedServiceOutsideJwtTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        Tenant tenant = tenant(tenantId);
+        when(userRepository.findByIdAndTenantId(requesterId, tenantId))
+                .thenReturn(Optional.of(user(tenant, requesterId)));
+        when(managedServiceRepository.findByIdAndTenantId(serviceId, tenantId))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ManagedServiceNotFoundException.class, () -> ticketService.create(
+                request(serviceId, UUID.randomUUID()), tenantId, requesterId
+        ));
+
+        verify(ticketRepository, never()).save(any());
+        verifyNoInteractions(teamRepository, slaPolicyRepository, ticketMapper);
+    }
+
+    @Test
+    void shouldRejectTeamOutsideJwtTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        Tenant tenant = tenant(tenantId);
+        when(userRepository.findByIdAndTenantId(requesterId, tenantId))
+                .thenReturn(Optional.of(user(tenant, requesterId)));
+        when(managedServiceRepository.findByIdAndTenantId(serviceId, tenantId))
+                .thenReturn(Optional.of(managedService(tenant, serviceId)));
+        when(teamRepository.findByIdAndTenantId(teamId, tenantId))
+                .thenReturn(Optional.empty());
+
+        assertThrows(TeamNotFoundException.class, () -> ticketService.create(
+                request(serviceId, teamId), tenantId, requesterId
+        ));
+
+        verify(ticketRepository, never()).save(any());
+        verifyNoInteractions(slaPolicyRepository, ticketMapper);
+    }
+
+    @Test
+    void shouldRejectTicketWithoutActiveSlaForServiceAndPriority() {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        Tenant tenant = tenant(tenantId);
+        when(userRepository.findByIdAndTenantId(requesterId, tenantId))
+                .thenReturn(Optional.of(user(tenant, requesterId)));
+        when(managedServiceRepository.findByIdAndTenantId(serviceId, tenantId))
+                .thenReturn(Optional.of(managedService(tenant, serviceId)));
+        when(teamRepository.findByIdAndTenantId(teamId, tenantId))
+                .thenReturn(Optional.of(team(tenant, teamId)));
+        when(slaPolicyRepository.findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+                tenantId, serviceId, TicketPriority.HIGH
+        )).thenReturn(Optional.empty());
+
+        assertThrows(SlaPolicyNotFoundException.class, () -> ticketService.create(
+                request(serviceId, teamId), tenantId, requesterId
+        ));
+
+        verify(ticketRepository, never()).save(any());
+        verifyNoInteractions(ticketMapper);
+    }
+
+    @Test
+    void shouldCreateTicketWithoutInitialTeam() {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        Tenant tenant = tenant(tenantId);
+        User requester = user(tenant, requesterId);
+        ManagedService managedService = managedService(tenant, serviceId);
+        SlaPolicy slaPolicy = new SlaPolicy(
+                tenant, managedService, "High", TicketPriority.HIGH, 30, 240
+        );
+        CreateTicketRequest request = request(serviceId, null);
+        when(userRepository.findByIdAndTenantId(requesterId, tenantId))
+                .thenReturn(Optional.of(requester));
+        when(managedServiceRepository.findByIdAndTenantId(serviceId, tenantId))
+                .thenReturn(Optional.of(managedService));
+        when(slaPolicyRepository.findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+                tenantId, serviceId, TicketPriority.HIGH
+        )).thenReturn(Optional.of(slaPolicy));
+        when(ticketRepository.save(any(Ticket.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ticketService.create(request, tenantId, requesterId);
+
+        ArgumentCaptor<Ticket> captor = ArgumentCaptor.forClass(Ticket.class);
+        verify(ticketRepository).save(captor.capture());
+        assertNull(captor.getValue().getAssignedTeam());
+        verifyNoInteractions(teamRepository);
+    }
+
+    @Test
+    void shouldListTicketsOnlyFromRequestedTenant() {
+        UUID tenantId = UUID.randomUUID();
+        List<Ticket> tickets = List.of(mock(Ticket.class), mock(Ticket.class));
+        List<TicketResponse> expected = List.of();
+        when(ticketRepository.findAllByTenantId(tenantId)).thenReturn(tickets);
+        when(ticketMapper.toResponseList(tickets)).thenReturn(expected);
+
+        assertSame(expected, ticketService.findAllByTenant(tenantId));
+        verify(ticketRepository).findAllByTenantId(tenantId);
+    }
+
+    @Test
+    void shouldFindTicketOnlyInsideRequestedTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        TicketResponse expected = response();
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(ticketMapper.toResponse(ticket)).thenReturn(expected);
+
+        assertSame(expected, ticketService.findTicketById(ticketId, tenantId));
+    }
+
+    @Test
+    void shouldHideTicketOutsideRequestedTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                TicketNotFoundException.class,
+                () -> ticketService.findTicketById(ticketId, tenantId)
+        );
+        verifyNoInteractions(ticketMapper);
+    }
+
+    @Test
+    void shouldUpdateTicketDetails() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        UpdateTicketRequest request = new UpdateTicketRequest(
+                "Updated", "Updated description", TicketType.PROBLEM
+        );
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+
+        ticketService.updateTicket(ticketId, tenantId, request);
+
+        verify(ticket).updateDetails("Updated", "Updated description", TicketType.PROBLEM);
+        verify(ticketMapper).toResponse(ticket);
+    }
+
+    @Test
+    void shouldChangePriorityAndReapplySlaForSameService() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        ManagedService managedService = mock(ManagedService.class);
+        SlaPolicy slaPolicy = mock(SlaPolicy.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(ticket.getService()).thenReturn(managedService);
+        when(managedService.getId()).thenReturn(serviceId);
+        when(slaPolicyRepository.findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+                tenantId, serviceId, TicketPriority.CRITICAL
+        )).thenReturn(Optional.of(slaPolicy));
+
+        ticketService.changePriority(ticketId, tenantId, TicketPriority.CRITICAL);
+
+        verify(ticket).changePriority(TicketPriority.CRITICAL);
+        verify(ticket).applySla(slaPolicy);
+        verify(ticketMapper).toResponse(ticket);
+    }
+
+    @Test
+    void shouldPreservePriorityWhenNoActiveSlaExists() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        ManagedService managedService = mock(ManagedService.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(ticket.getService()).thenReturn(managedService);
+        when(managedService.getId()).thenReturn(serviceId);
+        when(slaPolicyRepository.findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+                tenantId, serviceId, TicketPriority.CRITICAL
+        )).thenReturn(Optional.empty());
+
+        assertThrows(SlaPolicyNotFoundException.class, () -> ticketService.changePriority(
+                ticketId, tenantId, TicketPriority.CRITICAL
+        ));
+
+        verify(ticket, never()).changePriority(any());
+        verify(ticket, never()).applySla(any());
+        verifyNoInteractions(ticketMapper);
+    }
+
+    @Test
+    void shouldMapEveryStatusToExplicitDomainAction() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+
+        ticketService.changeStatus(ticketId, tenantId, TicketStatus.OPEN);
+        ticketService.changeStatus(ticketId, tenantId, TicketStatus.ASSIGNED);
+        ticketService.changeStatus(ticketId, tenantId, TicketStatus.IN_PROGRESS);
+        ticketService.changeStatus(ticketId, tenantId, TicketStatus.WAITING_FOR_CUSTOMER);
+        ticketService.changeStatus(ticketId, tenantId, TicketStatus.RESOLVED);
+        ticketService.changeStatus(ticketId, tenantId, TicketStatus.CLOSED);
+        ticketService.changeStatus(ticketId, tenantId, TicketStatus.CANCELLED);
+
+        verify(ticket).reopen();
+        verify(ticket).markAssigned();
+        verify(ticket).startProgress();
+        verify(ticket).waitForCustomer();
+        verify(ticket).resolve();
+        verify(ticket).close();
+        verify(ticket).cancel();
+    }
+
+    @Test
+    void shouldAssignUserInsideRequestedTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        User user = mock(User.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(userId, tenantId))
+                .thenReturn(Optional.of(user));
+
+        ticketService.assignUser(ticketId, tenantId, userId);
+
+        verify(ticket).assignTo(user);
+        verify(ticketMapper).toResponse(ticket);
+    }
+
+    @Test
+    void shouldAssignTeamInsideRequestedTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        Team team = mock(Team.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(teamRepository.findByIdAndTenantId(teamId, tenantId))
+                .thenReturn(Optional.of(team));
+
+        ticketService.assignTeam(ticketId, tenantId, teamId);
+
+        verify(ticket).assignTo(team);
+        verify(ticketMapper).toResponse(ticket);
+    }
+
+    private CreateTicketRequest request(UUID serviceId, UUID teamId) {
+        return new CreateTicketRequest(
+                "Error processing payment",
+                "Payment returns error 500",
+                TicketType.INCIDENT,
+                TicketPriority.HIGH,
+                serviceId,
+                teamId
+        );
+    }
+
+    private TicketResponse response() {
+        Instant now = Instant.now();
+        return new TicketResponse(
+                UUID.randomUUID(),
+                "Ticket",
+                "Description",
+                TicketType.INCIDENT,
+                TicketPriority.HIGH,
+                TicketStatus.OPEN,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                null,
+                null,
+                UUID.randomUUID(),
+                now,
+                null,
+                now,
+                null,
+                null,
+                now,
+                now
+        );
+    }
+
+    private Tenant tenant(UUID id) {
+        Tenant tenant = new Tenant("Tenant", "ticket-tenant-" + id);
+        ReflectionTestUtils.setField(tenant, "id", id);
+        return tenant;
+    }
+
+    private User user(Tenant tenant, UUID id) {
+        User user = new User(
+                tenant,
+                "Requester",
+                "requester@example.com",
+                "password-hash",
+                UserStatus.ACTIVE
+        );
+        ReflectionTestUtils.setField(user, "id", id);
+        return user;
+    }
+
+    private ManagedService managedService(Tenant tenant, UUID id) {
+        ManagedService managedService = new ManagedService(tenant, "Payments", null);
+        ReflectionTestUtils.setField(managedService, "id", id);
+        return managedService;
+    }
+
+    private Team team(Tenant tenant, UUID id) {
+        Team team = new Team(tenant, "Payments Support", null);
+        ReflectionTestUtils.setField(team, "id", id);
+        return team;
+    }
+}
