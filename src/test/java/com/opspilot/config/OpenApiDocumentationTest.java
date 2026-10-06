@@ -6,6 +6,7 @@ import com.opspilot.controller.ManagedServiceController;
 import com.opspilot.controller.SlaPolicyController;
 import com.opspilot.controller.TeamController;
 import com.opspilot.controller.TeamMemberController;
+import com.opspilot.controller.TicketController;
 import com.opspilot.controller.UserController;
 import com.opspilot.service.AuthService;
 import com.opspilot.service.OrganizationService;
@@ -13,6 +14,7 @@ import com.opspilot.service.ManagedServiceService;
 import com.opspilot.service.SlaPolicyService;
 import com.opspilot.service.TeamMemberService;
 import com.opspilot.service.TeamService;
+import com.opspilot.service.TicketService;
 import com.opspilot.service.UserInvitationService;
 import com.opspilot.service.UserService;
 import org.junit.jupiter.api.Test;
@@ -43,7 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         TeamController.class,
         TeamMemberController.class,
         ManagedServiceController.class,
-        SlaPolicyController.class
+        SlaPolicyController.class,
+        TicketController.class
 })
 @Import({SecurityConfig.class, OpenApiConfig.class})
 @ImportAutoConfiguration({
@@ -76,6 +79,8 @@ class OpenApiDocumentationTest {
     private ManagedServiceService managedServiceService;
     @MockitoBean
     private SlaPolicyService slaPolicyService;
+    @MockitoBean
+    private TicketService ticketService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -132,7 +137,20 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/sla-policies/{slaPolicyId}'].get.parameters[0].name")
                         .value("slaPolicyId"))
                 .andExpect(jsonPath("$.paths['/api/v1/sla-policies/{slaPolicyId}'].put.security[0].bearerAuth")
-                        .isArray());
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets'].post.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/CreateTicketRequest"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets'].post.responses['201'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/TicketResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets'].post.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/priority'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/status'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/assignee'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/team'].patch").exists());
     }
 
     @Test

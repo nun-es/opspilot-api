@@ -1,0 +1,318 @@
+package com.opspilot.controller;
+
+import com.opspilot.config.SecurityConfig;
+import com.opspilot.dto.request.CreateTicketRequest;
+import com.opspilot.dto.request.TicketAssigneeRequest;
+import com.opspilot.dto.request.TicketPriorityRequest;
+import com.opspilot.dto.request.TicketStatusRequest;
+import com.opspilot.dto.request.TicketTeamRequest;
+import com.opspilot.dto.request.UpdateTicketRequest;
+import com.opspilot.dto.response.TicketResponse;
+import com.opspilot.enums.TicketPriority;
+import com.opspilot.enums.TicketStatus;
+import com.opspilot.enums.TicketType;
+import com.opspilot.service.TicketService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(TicketController.class)
+@Import(SecurityConfig.class)
+class TicketControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private TicketService ticketService;
+    @MockitoBean
+    private UserDetailsService userDetailsService;
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    @Test
+    void shouldCreateTicketUsingTenantAndRequesterFromJwt() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID managedServiceId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        UUID slaPolicyId = UUID.randomUUID();
+        CreateTicketRequest request = request(managedServiceId, teamId);
+        Instant now = Instant.now();
+        TicketResponse response = new TicketResponse(
+                ticketId,
+                request.title(),
+                request.description(),
+                request.type(),
+                request.priority(),
+                TicketStatus.OPEN,
+                managedServiceId,
+                requesterId,
+                null,
+                teamId,
+                slaPolicyId,
+                now.plusSeconds(1800),
+                null,
+                now.plusSeconds(14400),
+                null,
+                null,
+                now,
+                now
+        );
+        when(ticketService.create(request, tenantId, requesterId)).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/tickets")
+                        .with(authenticatedJwt(tenantId, requesterId, "CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(ticketId.toString()))
+                .andExpect(jsonPath("$.managedServiceId").value(managedServiceId.toString()))
+                .andExpect(jsonPath("$.requesterId").value(requesterId.toString()))
+                .andExpect(jsonPath("$.teamId").value(teamId.toString()))
+                .andExpect(jsonPath("$.slaPolicyId").value(slaPolicyId.toString()))
+                .andExpect(jsonPath("$.type").value("INCIDENT"))
+                .andExpect(jsonPath("$.priority").value("HIGH"))
+                .andExpect(jsonPath("$.status").value("OPEN"));
+
+        verify(ticketService).create(request, tenantId, requesterId);
+    }
+
+    @Test
+    void shouldRejectInvalidPayload() throws Exception {
+        mockMvc.perform(post("/api/v1/tickets")
+                        .with(authenticatedJwt(UUID.randomUUID(), UUID.randomUUID(), "CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": " ",
+                                  "description": "",
+                                  "type": null,
+                                  "priority": null
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(ticketService);
+    }
+
+    @Test
+    void shouldRequireAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/tickets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                request(UUID.randomUUID(), UUID.randomUUID())
+                        )))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(ticketService);
+    }
+
+    @Test
+    void shouldListTicketsFromJwtTenant() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        TicketResponse response = response(TicketStatus.OPEN, TicketPriority.HIGH, null, null);
+        when(ticketService.findAllByTenant(tenantId)).thenReturn(List.of(response));
+
+        mockMvc.perform(get("/api/v1/tickets")
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(response.id().toString()));
+
+        verify(ticketService).findAllByTenant(tenantId);
+    }
+
+    @Test
+    void shouldFindTicketByIdInsideJwtTenant() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketResponse response = response(TicketStatus.OPEN, TicketPriority.HIGH, null, null);
+        when(ticketService.findTicketById(ticketId, tenantId)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/tickets/{ticketId}", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "CUSTOMER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(response.id().toString()));
+
+        verify(ticketService).findTicketById(ticketId, tenantId);
+    }
+
+    @Test
+    void shouldUpdateTicketDetails() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UpdateTicketRequest request = new UpdateTicketRequest(
+                "Updated", "Updated description", TicketType.PROBLEM
+        );
+        TicketResponse response = response(TicketStatus.OPEN, TicketPriority.HIGH, null, null);
+        when(ticketService.updateTicket(ticketId, tenantId, request)).thenReturn(response);
+
+        mockMvc.perform(put("/api/v1/tickets/{ticketId}", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        verify(ticketService).updateTicket(ticketId, tenantId, request);
+    }
+
+    @Test
+    void shouldChangePriority() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketPriorityRequest request = new TicketPriorityRequest(TicketPriority.CRITICAL);
+        when(ticketService.changePriority(ticketId, tenantId, TicketPriority.CRITICAL))
+                .thenReturn(response(TicketStatus.OPEN, TicketPriority.CRITICAL, null, null));
+
+        mockMvc.perform(patch("/api/v1/tickets/{ticketId}/priority", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priority").value("CRITICAL"));
+
+        verify(ticketService).changePriority(ticketId, tenantId, TicketPriority.CRITICAL);
+    }
+
+    @Test
+    void shouldChangeStatus() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketStatusRequest request = new TicketStatusRequest(TicketStatus.RESOLVED);
+        when(ticketService.changeStatus(ticketId, tenantId, TicketStatus.RESOLVED))
+                .thenReturn(response(TicketStatus.RESOLVED, TicketPriority.HIGH, null, null));
+
+        mockMvc.perform(patch("/api/v1/tickets/{ticketId}/status", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+
+        verify(ticketService).changeStatus(ticketId, tenantId, TicketStatus.RESOLVED);
+    }
+
+    @Test
+    void shouldAssignUser() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID assigneeId = UUID.randomUUID();
+        TicketAssigneeRequest request = new TicketAssigneeRequest(assigneeId);
+        when(ticketService.assignUser(ticketId, tenantId, assigneeId))
+                .thenReturn(response(TicketStatus.OPEN, TicketPriority.HIGH, assigneeId, null));
+
+        mockMvc.perform(patch("/api/v1/tickets/{ticketId}/assignee", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "MANAGER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedUserId").value(assigneeId.toString()));
+
+        verify(ticketService).assignUser(ticketId, tenantId, assigneeId);
+    }
+
+    @Test
+    void shouldAssignTeam() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        TicketTeamRequest request = new TicketTeamRequest(teamId);
+        when(ticketService.assignTeam(ticketId, tenantId, teamId))
+                .thenReturn(response(TicketStatus.OPEN, TicketPriority.HIGH, null, teamId));
+
+        mockMvc.perform(patch("/api/v1/tickets/{ticketId}/team", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "MANAGER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.teamId").value(teamId.toString()));
+
+        verify(ticketService).assignTeam(ticketId, tenantId, teamId);
+    }
+
+    private RequestPostProcessor authenticatedJwt(
+            UUID tenantId,
+            UUID requesterId,
+            String role
+    ) {
+        return jwt()
+                .jwt(token -> token
+                        .subject(requesterId.toString())
+                        .claim("tenantId", tenantId.toString()))
+                .authorities(new SimpleGrantedAuthority("ROLE_" + role));
+    }
+
+    private CreateTicketRequest request(UUID managedServiceId, UUID teamId) {
+        return new CreateTicketRequest(
+                "Error processing payment",
+                "Payment returns error 500",
+                TicketType.INCIDENT,
+                TicketPriority.HIGH,
+                managedServiceId,
+                teamId
+        );
+    }
+
+    private TicketResponse response(
+            TicketStatus status,
+            TicketPriority priority,
+            UUID assignedUserId,
+            UUID teamId
+    ) {
+        Instant now = Instant.now();
+        return new TicketResponse(
+                UUID.randomUUID(),
+                "Ticket",
+                "Description",
+                TicketType.INCIDENT,
+                priority,
+                status,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                assignedUserId,
+                teamId,
+                UUID.randomUUID(),
+                now.plusSeconds(1800),
+                null,
+                now.plusSeconds(14400),
+                status == TicketStatus.RESOLVED ? now : null,
+                status == TicketStatus.CLOSED ? now : null,
+                now,
+                now
+        );
+    }
+}
