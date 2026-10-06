@@ -127,4 +127,34 @@ class SlaPolicyRepositoryTest extends PostgresIntegrationTest {
                 )
         ));
     }
+
+    @Test
+    void shouldFindOnlyActivePolicyForTenantServiceAndPriority() {
+        Tenant tenant = tenantRepository.saveAndFlush(new Tenant("Tenant", "sla-active-lookup"));
+        ManagedService managedService = managedServiceRepository.saveAndFlush(
+                new ManagedService(tenant, "Payments", null)
+        );
+        SlaPolicy policy = slaPolicyRepository.saveAndFlush(
+                new SlaPolicy(tenant, managedService, "High", TicketPriority.HIGH, 30, 240)
+        );
+
+        assertEquals(
+                policy.getId(),
+                slaPolicyRepository
+                        .findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+                                tenant.getId(), managedService.getId(), TicketPriority.HIGH
+                        )
+                        .orElseThrow()
+                        .getId()
+        );
+
+        policy.deactivate();
+        slaPolicyRepository.saveAndFlush(policy);
+
+        assertTrue(slaPolicyRepository
+                .findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
+                        tenant.getId(), managedService.getId(), TicketPriority.HIGH
+                )
+                .isEmpty());
+    }
 }
