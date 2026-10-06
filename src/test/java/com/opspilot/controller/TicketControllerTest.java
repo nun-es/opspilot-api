@@ -2,17 +2,20 @@ package com.opspilot.controller;
 
 import com.opspilot.config.SecurityConfig;
 import com.opspilot.dto.request.CreateTicketRequest;
+import com.opspilot.dto.request.TicketCommentRequest;
 import com.opspilot.dto.request.TicketAssigneeRequest;
 import com.opspilot.dto.request.TicketPriorityRequest;
 import com.opspilot.dto.request.TicketStatusRequest;
 import com.opspilot.dto.request.TicketTeamRequest;
 import com.opspilot.dto.request.UpdateTicketRequest;
 import com.opspilot.dto.response.TicketHistoryResponse;
+import com.opspilot.dto.response.TicketCommentResponse;
 import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
 import com.opspilot.service.TicketHistoryService;
+import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +58,8 @@ class TicketControllerTest {
     private TicketService ticketService;
     @MockitoBean
     private TicketHistoryService ticketHistoryService;
+    @MockitoBean
+    private TicketCommentService ticketCommentService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -310,6 +315,96 @@ class TicketControllerTest {
                 .andExpect(jsonPath("$[0].createdAt").value(createdAt.toString()));
 
         verify(ticketHistoryService).findAllByTicket(ticketId, tenantId);
+    }
+
+    @Test
+    void shouldCreateTicketCommentUsingTenantAndAuthorFromJwt() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID authorId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        Instant now = Instant.now();
+        TicketCommentRequest request = new TicketCommentRequest(
+                "We identified the cause.",
+                false
+        );
+        TicketCommentResponse response = new TicketCommentResponse(
+                commentId,
+                authorId,
+                "Support Agent",
+                request.content(),
+                request.internal(),
+                now,
+                now
+        );
+        when(ticketCommentService.create(ticketId, tenantId, authorId, request))
+                .thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/comments", ticketId)
+                        .with(authenticatedJwt(tenantId, authorId, "AGENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(commentId.toString()))
+                .andExpect(jsonPath("$.authorId").value(authorId.toString()))
+                .andExpect(jsonPath("$.authorName").value("Support Agent"))
+                .andExpect(jsonPath("$.content").value(request.content()))
+                .andExpect(jsonPath("$.internal").value(false));
+
+        verify(ticketCommentService).create(ticketId, tenantId, authorId, request);
+    }
+
+    @Test
+    void shouldRejectBlankTicketComment() throws Exception {
+        mockMvc.perform(post(
+                        "/api/v1/tickets/{ticketId}/comments",
+                        UUID.randomUUID()
+                )
+                        .with(authenticatedJwt(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                "AGENT"
+                        ))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "content": " ",
+                                  "internal": false
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(ticketCommentService);
+    }
+
+    @Test
+    void shouldListTicketCommentsInsideJwtTenant() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID authorId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        Instant now = Instant.now();
+        TicketCommentResponse response = new TicketCommentResponse(
+                commentId,
+                authorId,
+                "Support Agent",
+                "We identified the cause.",
+                false,
+                now,
+                now
+        );
+        when(ticketCommentService.findAllByTicket(ticketId, tenantId))
+                .thenReturn(List.of(response));
+
+        mockMvc.perform(get("/api/v1/tickets/{ticketId}/comments", ticketId)
+                        .with(authenticatedJwt(tenantId, authorId, "CUSTOMER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(commentId.toString()))
+                .andExpect(jsonPath("$[0].authorId").value(authorId.toString()))
+                .andExpect(jsonPath("$[0].content").value(response.content()))
+                .andExpect(jsonPath("$[0].createdAt").value(now.toString()));
+
+        verify(ticketCommentService).findAllByTicket(ticketId, tenantId);
     }
 
     private RequestPostProcessor authenticatedJwt(

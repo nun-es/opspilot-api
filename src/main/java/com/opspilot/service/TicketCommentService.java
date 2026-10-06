@@ -1,0 +1,88 @@
+package com.opspilot.service;
+
+import com.opspilot.dto.request.TicketCommentRequest;
+import com.opspilot.dto.response.TicketCommentResponse;
+import com.opspilot.exception.TicketNotFoundException;
+import com.opspilot.exception.UserNotFoundException;
+import com.opspilot.mapper.TicketCommentMapper;
+import com.opspilot.model.Ticket;
+import com.opspilot.model.TicketComment;
+import com.opspilot.model.User;
+import com.opspilot.repository.TicketCommentRepository;
+import com.opspilot.repository.TicketRepository;
+import com.opspilot.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class TicketCommentService {
+
+    private final TicketCommentRepository ticketCommentRepository;
+    private final TicketRepository ticketRepository;
+    private final UserRepository userRepository;
+    private final TicketCommentMapper ticketCommentMapper;
+
+    public TicketCommentService(
+            TicketCommentRepository ticketCommentRepository,
+            TicketRepository ticketRepository,
+            UserRepository userRepository,
+            TicketCommentMapper ticketCommentMapper
+    ) {
+        this.ticketCommentRepository = ticketCommentRepository;
+        this.ticketRepository = ticketRepository;
+        this.userRepository = userRepository;
+        this.ticketCommentMapper = ticketCommentMapper;
+    }
+
+    @Transactional
+    public TicketCommentResponse create(
+            UUID ticketId,
+            UUID tenantId,
+            UUID authorId,
+            TicketCommentRequest request
+    ) {
+        Ticket ticket = findTicketByIdAndTenant(ticketId, tenantId);
+        User author = userRepository.findByIdAndTenantId(authorId, tenantId)
+                .orElseThrow(UserNotFoundException::new);
+
+        TicketComment comment = ticketCommentRepository.save(
+                new TicketComment(
+                        ticket,
+                        author,
+                        request.content(),
+                        request.internal()
+                )
+        );
+
+        if (!request.internal()
+                && !ticket.getRequester().getId().equals(author.getId())) {
+            ticket.markFirstResponse();
+        }
+
+        return ticketCommentMapper.toResponse(comment);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TicketCommentResponse> findAllByTicket(
+            UUID ticketId,
+            UUID tenantId
+    ) {
+        findTicketByIdAndTenant(ticketId, tenantId);
+
+        return ticketCommentMapper.toResponseList(
+                ticketCommentRepository
+                        .findAllByTicketIdAndTenant_IdOrderByCreatedAtAsc(
+                                ticketId,
+                                tenantId
+                        )
+        );
+    }
+
+    private Ticket findTicketByIdAndTenant(UUID ticketId, UUID tenantId) {
+        return ticketRepository.findByIdAndTenantId(ticketId, tenantId)
+                .orElseThrow(TicketNotFoundException::new);
+    }
+}

@@ -15,6 +15,7 @@ import com.opspilot.service.SlaPolicyService;
 import com.opspilot.service.TeamMemberService;
 import com.opspilot.service.TeamService;
 import com.opspilot.service.TicketHistoryService;
+import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketService;
 import com.opspilot.service.UserInvitationService;
 import com.opspilot.service.UserService;
@@ -84,6 +85,8 @@ class OpenApiDocumentationTest {
     private TicketService ticketService;
     @MockitoBean
     private TicketHistoryService ticketHistoryService;
+    @MockitoBean
+    private TicketCommentService ticketCommentService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -158,6 +161,16 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/history'].get.responses['200'].content['*/*'].schema.items['$ref']")
                         .value("#/components/schemas/TicketHistoryResponse"))
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/history'].get.security[0].bearerAuth")
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/comments'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/comments'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/comments'].post.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/TicketCommentRequest"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/comments'].post.responses['201'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/TicketCommentResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/comments'].get.responses['200'].content['*/*'].schema.items['$ref']")
+                        .value("#/components/schemas/TicketCommentResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/comments'].get.security[0].bearerAuth")
                         .isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/priority'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/status'].patch").exists())

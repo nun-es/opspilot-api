@@ -1,9 +1,11 @@
 package com.opspilot.controller;
 
 import com.opspilot.dto.request.*;
+import com.opspilot.dto.response.TicketCommentResponse;
 import com.opspilot.dto.response.TicketHistoryResponse;
 import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.security.CurrentUser;
+import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,13 +32,16 @@ public class TicketController {
 
     private final TicketService ticketService;
     private final TicketHistoryService ticketHistoryService;
+    private final TicketCommentService ticketCommentService;
 
     public TicketController(
             TicketService ticketService,
-            TicketHistoryService ticketHistoryService
+            TicketHistoryService ticketHistoryService,
+            TicketCommentService ticketCommentService
     ) {
         this.ticketService = ticketService;
         this.ticketHistoryService = ticketHistoryService;
+        this.ticketCommentService = ticketCommentService;
     }
 
     @PostMapping
@@ -109,6 +114,49 @@ public class TicketController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         return ResponseEntity.ok(ticketHistoryService.findAllByTicket(
+                ticketId,
+                CurrentUser.getTenantId(jwt)
+        ));
+    }
+
+    @PostMapping("/{ticketId}/comments")
+    @Operation(summary = "Add ticket comment")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Ticket comment added"),
+            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
+            @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized"),
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+    })
+    public ResponseEntity<TicketCommentResponse> createComment(
+            @Parameter(description = "Ticket identifier") @PathVariable UUID ticketId,
+            @Valid @RequestBody TicketCommentRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        TicketCommentResponse response = ticketCommentService.create(
+                ticketId,
+                CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
+                request
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping("/{ticketId}/comments")
+    @Operation(
+            summary = "List ticket comments",
+            description = "Lists ticket comments in chronological order."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Ticket comments returned"),
+            @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized"),
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+    })
+    public ResponseEntity<List<TicketCommentResponse>> findComments(
+            @Parameter(description = "Ticket identifier") @PathVariable UUID ticketId,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ResponseEntity.ok(ticketCommentService.findAllByTicket(
                 ticketId,
                 CurrentUser.getTenantId(jwt)
         ));
