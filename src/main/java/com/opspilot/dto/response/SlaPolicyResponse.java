@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public record SlaPolicyResponse(
         UUID id,
+        UUID managedServiceId,
         String name,
         TicketPriority priority,
         int firstResponseMinutes,
