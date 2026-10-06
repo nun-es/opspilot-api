@@ -1,9 +1,12 @@
 package com.opspilot.exception.handler;
 
 import com.opspilot.exception.EmailAlreadyInUseException;
+import com.opspilot.exception.InvalidSlaPolicyException;
 import com.opspilot.exception.ManagedServiceAlreadyExistsException;
 import com.opspilot.exception.ManagedServiceNotFoundException;
 import com.opspilot.exception.OrganizationAlreadyExistsException;
+import com.opspilot.exception.SlaPolicyAlreadyExistsException;
+import com.opspilot.exception.SlaPolicyNotFoundException;
 import com.opspilot.exception.TeamAlreadyExistsException;
 import com.opspilot.exception.TeamMemberAlreadyExistsException;
 import com.opspilot.exception.TeamMemberNotFoundException;
@@ -63,7 +66,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             TeamAlreadyExistsException.class,
             TeamMemberAlreadyExistsException.class,
-            ManagedServiceAlreadyExistsException.class
+            ManagedServiceAlreadyExistsException.class,
+            SlaPolicyAlreadyExistsException.class
     })
     public ProblemDetail handleResourceConflict(RuntimeException exception) {
         return buildProblem(
@@ -82,10 +86,20 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(InvalidSlaPolicyException.class)
+    public ProblemDetail handleInvalidSlaPolicy(InvalidSlaPolicyException exception) {
+        return buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "Invalid SLA policy",
+                exception.getMessage()
+        );
+    }
+
     @ExceptionHandler({
             TeamNotFoundException.class,
             TeamMemberNotFoundException.class,
             ManagedServiceNotFoundException.class,
+            SlaPolicyNotFoundException.class,
             TenantNotFoundException.class,
             UserNotFoundException.class
     })
