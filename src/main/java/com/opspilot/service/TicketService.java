@@ -5,22 +5,11 @@ import com.opspilot.dto.request.UpdateTicketRequest;
 import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
-import com.opspilot.exception.ManagedServiceNotFoundException;
-import com.opspilot.exception.SlaPolicyNotFoundException;
-import com.opspilot.exception.TeamNotFoundException;
-import com.opspilot.exception.TicketNotFoundException;
-import com.opspilot.exception.UserNotFoundException;
+import com.opspilot.enums.TicketType;
+import com.opspilot.exception.*;
 import com.opspilot.mapper.TicketMapper;
-import com.opspilot.model.ManagedService;
-import com.opspilot.model.SlaPolicy;
-import com.opspilot.model.Team;
-import com.opspilot.model.Ticket;
-import com.opspilot.model.User;
-import com.opspilot.repository.ManagedServiceRepository;
-import com.opspilot.repository.SlaPolicyRepository;
-import com.opspilot.repository.TeamRepository;
-import com.opspilot.repository.TicketRepository;
-import com.opspilot.repository.UserRepository;
+import com.opspilot.model.*;
+import com.opspilot.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +25,7 @@ public class TicketService {
     private final TeamRepository teamRepository;
     private final SlaPolicyRepository slaPolicyRepository;
     private final TicketMapper ticketMapper;
+    private final TicketHistoryService ticketHistoryService;
 
     public TicketService(
             TicketRepository ticketRepository,
@@ -43,7 +33,7 @@ public class TicketService {
             ManagedServiceRepository managedServiceRepository,
             TeamRepository teamRepository,
             SlaPolicyRepository slaPolicyRepository,
-            TicketMapper ticketMapper
+            TicketMapper ticketMapper, TicketHistoryService ticketHistoryService
     ) {
         this.ticketRepository = ticketRepository;
         this.userRepository = userRepository;
@@ -51,6 +41,7 @@ public class TicketService {
         this.teamRepository = teamRepository;
         this.slaPolicyRepository = slaPolicyRepository;
         this.ticketMapper = ticketMapper;
+        this.ticketHistoryService = ticketHistoryService;
     }
 
     @Transactional
@@ -90,7 +81,18 @@ public class TicketService {
         ticket.assignTo(team);
         ticket.applySla(slaPolicy);
 
-        return ticketMapper.toResponse(ticketRepository.save(ticket));
+        Ticket ticketCreated = ticketRepository.save(ticket);
+
+        ticketHistoryService.record(
+                ticketCreated,
+                requester,
+                "TICKET_CREATED",
+                null,
+                null,
+                null
+        );
+
+        return ticketMapper.toResponse(ticketCreated);
     }
 
     @Transactional(readOnly = true)
@@ -109,10 +111,54 @@ public class TicketService {
     public TicketResponse updateTicket(
             UUID ticketId,
             UUID tenantId,
+            UUID userId,
             UpdateTicketRequest request
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
-        ticket.updateDetails(request.title(), request.description(), request.type());
+        User actor = findUserByIdAndTenant(userId, tenantId);
+
+        String oldTitle = ticket.getTitle();
+        String oldDescription = ticket.getDescription();
+        TicketType oldType = ticket.getType();
+
+        ticket.updateDetails(
+                request.title(),
+                request.description(),
+                request.type()
+        );
+
+        if (!oldTitle.equals(request.title())) {
+            ticketHistoryService.record(
+                    ticket,
+                    actor,
+                    "TITLE_CHANGED",
+                    "title",
+                    oldTitle,
+                    request.title()
+            );
+        }
+
+        if (!oldDescription.equals(request.description())) {
+            ticketHistoryService.record(
+                    ticket,
+                    actor,
+                    "DESCRIPTION_CHANGED",
+                    "description",
+                    oldDescription,
+                    request.description()
+            );
+        }
+
+        if (oldType != request.type()) {
+            ticketHistoryService.record(
+                    ticket,
+                    actor,
+                    "TYPE_CHANGED",
+                    "type",
+                    oldType.name(),
+                    request.type().name()
+            );
+        }
 
         return ticketMapper.toResponse(ticket);
     }
@@ -121,9 +167,20 @@ public class TicketService {
     public TicketResponse changePriority(
             UUID ticketId,
             UUID tenantId,
+            UUID userId,
             TicketPriority priority
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+
+
+        TicketPriority oldPriority = ticket.getPriority();
+
+        if (oldPriority == priority) {
+            return ticketMapper.toResponse(ticket);
+        }
+
+        User user = findUserByIdAndTenant(userId, tenantId);
+
         SlaPolicy slaPolicy = findActiveSla(
                 tenantId,
                 ticket.getService().getId(),
@@ -133,6 +190,8 @@ public class TicketService {
         ticket.changePriority(priority);
         ticket.applySla(slaPolicy);
 
+        ticketHistoryService.record(ticket, user, "PRIORITY_CHANGED", "priority", oldPriority.name(), priority.name());
+
         return ticketMapper.toResponse(ticket);
     }
 
@@ -140,9 +199,16 @@ public class TicketService {
     public TicketResponse changeStatus(
             UUID ticketId,
             UUID tenantId,
+            UUID userId,
             TicketStatus status
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        TicketStatus oldStatus = ticket.getStatus();
+        if (oldStatus == status) {
+            return ticketMapper.toResponse(ticket);
+        }
+
+        User user = findUserByIdAndTenant(userId, tenantId);
 
         switch (status) {
             case OPEN -> ticket.reopen();
@@ -154,6 +220,8 @@ public class TicketService {
             case CANCELLED -> ticket.cancel();
         }
 
+        ticketHistoryService.record(ticket, user, "STATUS_CHANGED", "status", oldStatus.name(), status.name());
+
         return ticketMapper.toResponse(ticket);
     }
 
@@ -161,13 +229,29 @@ public class TicketService {
     public TicketResponse assignUser(
             UUID ticketId,
             UUID tenantId,
-            UUID userId
+            UUID actorUserId,
+            UUID assigneeUserId
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
-        User user = userRepository.findByIdAndTenantId(userId, tenantId)
-                .orElseThrow(UserNotFoundException::new);
+        User actor = findUserByIdAndTenant(actorUserId, tenantId);
+        User assignee = findUserByIdAndTenant(assigneeUserId, tenantId);
 
-        ticket.assignTo(user);
+        User oldAssignee = ticket.getAssignedUser();
+
+        if (oldAssignee != null && oldAssignee.getId().equals(assigneeUserId)) {
+            return ticketMapper.toResponse(ticket);
+        }
+
+        ticket.assignTo(assignee);
+
+        ticketHistoryService.record(
+                ticket,
+                actor,
+                "ASSIGNEE_CHANGED",
+                "assignee",
+                oldAssignee != null ? oldAssignee.getName() : null,
+                assignee.getName()
+        );
 
         return ticketMapper.toResponse(ticket);
     }
@@ -176,13 +260,32 @@ public class TicketService {
     public TicketResponse assignTeam(
             UUID ticketId,
             UUID tenantId,
+            UUID userId,
             UUID teamId
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+
+        User actor = findUserByIdAndTenant(userId, tenantId);
+
         Team team = teamRepository.findByIdAndTenantId(teamId, tenantId)
                 .orElseThrow(TeamNotFoundException::new);
 
+        Team oldTeam = ticket.getAssignedTeam();
+
+        if (oldTeam != null && oldTeam.getId().equals(team.getId())) {
+            return ticketMapper.toResponse(ticket);
+        }
+
         ticket.assignTo(team);
+
+        ticketHistoryService.record(
+                ticket,
+                actor,
+                "TEAM_CHANGED",
+                "team",
+                oldTeam != null ? oldTeam.getName() : null,
+                team.getName()
+        );
 
         return ticketMapper.toResponse(ticket);
     }
@@ -190,6 +293,10 @@ public class TicketService {
     private Ticket findByIdAndTenant(UUID ticketId, UUID tenantId) {
         return ticketRepository.findByIdAndTenantId(ticketId, tenantId)
                 .orElseThrow(TicketNotFoundException::new);
+    }
+
+    private User findUserByIdAndTenant(UUID userId, UUID tenantId) {
+        return userRepository.findByIdAndTenantId(userId, tenantId).orElseThrow((UserNotFoundException::new));
     }
 
     private SlaPolicy findActiveSla(

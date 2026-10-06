@@ -1,13 +1,10 @@
 package com.opspilot.controller;
 
-import com.opspilot.dto.request.CreateTicketRequest;
-import com.opspilot.dto.request.TicketAssigneeRequest;
-import com.opspilot.dto.request.TicketPriorityRequest;
-import com.opspilot.dto.request.TicketStatusRequest;
-import com.opspilot.dto.request.TicketTeamRequest;
-import com.opspilot.dto.request.UpdateTicketRequest;
+import com.opspilot.dto.request.*;
+import com.opspilot.dto.response.TicketHistoryResponse;
 import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.security.CurrentUser;
+import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -20,14 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
@@ -39,9 +29,14 @@ import java.util.UUID;
 public class TicketController {
 
     private final TicketService ticketService;
+    private final TicketHistoryService ticketHistoryService;
 
-    public TicketController(TicketService ticketService) {
+    public TicketController(
+            TicketService ticketService,
+            TicketHistoryService ticketHistoryService
+    ) {
         this.ticketService = ticketService;
+        this.ticketHistoryService = ticketHistoryService;
     }
 
     @PostMapping
@@ -99,6 +94,26 @@ public class TicketController {
         ));
     }
 
+    @GetMapping("/{ticketId}/history")
+    @Operation(
+            summary = "Get ticket history",
+            description = "Lists the ticket audit history in chronological order."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Ticket history returned"),
+            @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized"),
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+    })
+    public ResponseEntity<List<TicketHistoryResponse>> findHistory(
+            @Parameter(description = "Ticket identifier") @PathVariable UUID ticketId,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ResponseEntity.ok(ticketHistoryService.findAllByTicket(
+                ticketId,
+                CurrentUser.getTenantId(jwt)
+        ));
+    }
+
     @PutMapping("/{ticketId}")
     @Operation(summary = "Update ticket details")
     @ApiResponses({
@@ -115,6 +130,7 @@ public class TicketController {
         return ResponseEntity.ok(ticketService.updateTicket(
                 ticketId,
                 CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
                 request
         ));
     }
@@ -135,6 +151,7 @@ public class TicketController {
         return ResponseEntity.ok(ticketService.changePriority(
                 ticketId,
                 CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
                 request.priority()
         ));
     }
@@ -155,6 +172,7 @@ public class TicketController {
         return ResponseEntity.ok(ticketService.changeStatus(
                 ticketId,
                 CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
                 request.status()
         ));
     }
@@ -175,6 +193,7 @@ public class TicketController {
         return ResponseEntity.ok(ticketService.assignUser(
                 ticketId,
                 CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
                 request.userId()
         ));
     }
@@ -195,6 +214,7 @@ public class TicketController {
         return ResponseEntity.ok(ticketService.assignTeam(
                 ticketId,
                 CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
                 request.teamId()
         ));
     }
