@@ -228,8 +228,11 @@ class ManagedServiceControllerTest {
                         .content("{\"status\":\"UNKNOWN\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(
-                        "The request body is invalid or contains an unsupported value"
-                ));
+                        "Field 'status' has unsupported value 'UNKNOWN'. "
+                                + "Allowed values: ACTIVE, INACTIVE, MAINTENANCE"
+                ))
+                .andExpect(jsonPath("$.code").value("INVALID_FIELD_VALUE"))
+                .andExpect(jsonPath("$.errors[0].field").value("status"));
 
         verifyNoInteractions(tenantRepository, managedServiceRepository, managedServiceMapper);
     }

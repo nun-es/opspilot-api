@@ -35,7 +35,7 @@ public class AuthController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Authentication successful"),
             @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
-            @ApiResponse(responseCode = "500", ref = "#/components/responses/AuthenticationFailure")
+            @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized")
     })
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         LoginResponse response = authService.login(request);
@@ -58,8 +58,7 @@ public class AuthController {
     @Operation(summary = "Activate invited account", description = "Sets the password using an invitation token.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Account activated"),
-            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
-            @ApiResponse(responseCode = "500", ref = "#/components/responses/ActivationFailure")
+            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest")
     })
     public ResponseEntity<Void> activate(@Valid @RequestBody ActivateAccountRequest request) {
         userInvitationService.activateAccount(request.token(), request.password());

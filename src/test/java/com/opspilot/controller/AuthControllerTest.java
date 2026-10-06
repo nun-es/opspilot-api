@@ -7,6 +7,7 @@ import com.opspilot.dto.response.LoginResponse;
 import com.opspilot.dto.response.MeResponse;
 import com.opspilot.dto.response.TenantResponse;
 import com.opspilot.enums.UserStatus;
+import com.opspilot.exception.InvalidInvitationException;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
 import com.opspilot.security.AuthenticationUser;
@@ -18,6 +19,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -68,6 +70,22 @@ class AuthControllerTest {
     }
 
     @Test
+    void shouldDescribeInvalidCredentialsWithoutReturningInternalError() throws Exception {
+        LoginRequest request = new LoginRequest("user@opspilot.com", "wrong-password");
+        when(authService.login(request)).thenThrow(
+                new BadCredentialsException("Bad credentials")
+        );
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title").value("Authentication failed"))
+                .andExpect(jsonPath("$.detail").value("Email or password is invalid"))
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    }
+
+    @Test
     void shouldRejectInvalidLoginPayloadBeforeCallingService() throws Exception {
         LoginRequest request = new LoginRequest("not-an-email", "");
 
@@ -92,6 +110,25 @@ class AuthControllerTest {
     }
 
     @Test
+    void shouldDescribeExpiredInvitationWithoutReturningInternalError() throws Exception {
+        ActivateAccountRequest request = new ActivateAccountRequest(
+                "expired-token",
+                "strong-password"
+        );
+        doThrow(new InvalidInvitationException("Invitation expired"))
+                .when(invitationService)
+                .activateAccount(request.token(), request.password());
+
+        mockMvc.perform(post("/api/v1/auth/activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid invitation"))
+                .andExpect(jsonPath("$.detail").value("Invitation expired"))
+                .andExpect(jsonPath("$.code").value("INVALID_INVITATION"));
+    }
+
+    @Test
     void shouldRejectBlankTokenAndShortPassword() throws Exception {
         ActivateAccountRequest request = new ActivateAccountRequest("", "short");
 
@@ -106,7 +143,13 @@ class AuthControllerTest {
     @Test
     void shouldRequireAuthenticationForCurrentUser() throws Exception {
         mockMvc.perform(get("/api/v1/auth/me"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title").value("Authentication required"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Authentication is required or the access token is invalid"
+                ))
+                .andExpect(jsonPath("$.instance").value("/api/v1/auth/me"))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
     @Test

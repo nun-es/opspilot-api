@@ -1,5 +1,6 @@
 package com.opspilot.integration;
 
+import com.opspilot.exception.InvalidInvitationException;
 import com.opspilot.dto.request.UserRequest;
 import com.opspilot.enums.RoleName;
 import com.opspilot.enums.UserStatus;
@@ -116,8 +117,8 @@ class UserCreationTransactionIntegrationTest extends PostgresIntegrationTest {
         assertTrue(passwordEncoder.matches("strong-password", activated.getPasswordHash()));
         assertNotNull(usedInvitation.getUsedAt());
 
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        InvalidInvitationException exception = assertThrows(
+                InvalidInvitationException.class,
                 () -> invitationService.activateAccount(plainToken, "different-password")
         );
         assertEquals("Invitation already used", exception.getMessage());

@@ -1,6 +1,7 @@
 package com.opspilot.service;
 
 import com.opspilot.enums.UserStatus;
+import com.opspilot.exception.InvalidInvitationException;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
 import com.opspilot.model.UserInvitation;
@@ -91,8 +92,8 @@ class UserInvitationServiceTest {
         when(invitationRepository.findByTokenHash(sha256("invalid-token")))
                 .thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
+        InvalidInvitationException exception = assertThrows(
+                InvalidInvitationException.class,
                 () -> invitationService.activateAccount("invalid-token", "strong-password")
         );
 
@@ -107,8 +108,8 @@ class UserInvitationServiceTest {
         when(invitationRepository.findByTokenHash(sha256("expired-token")))
                 .thenReturn(Optional.of(invitation));
 
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        InvalidInvitationException exception = assertThrows(
+                InvalidInvitationException.class,
                 () -> invitationService.activateAccount("expired-token", "strong-password")
         );
 
@@ -127,8 +128,8 @@ class UserInvitationServiceTest {
         when(invitationRepository.findByTokenHash(sha256("used-token")))
                 .thenReturn(Optional.of(invitation));
 
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        InvalidInvitationException exception = assertThrows(
+                InvalidInvitationException.class,
                 () -> invitationService.activateAccount("used-token", "another-password")
         );
 

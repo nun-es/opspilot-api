@@ -4,6 +4,8 @@ import com.opspilot.security.jwt.JwtUserAuthenticationConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -16,7 +18,12 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.URI;
 
 @Configuration
 @EnableMethodSecurity
@@ -25,7 +32,9 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtUserAuthenticationConverter jwtUserAuthenticationConverter
+            JwtUserAuthenticationConverter jwtUserAuthenticationConverter,
+            AuthenticationEntryPoint apiAuthenticationEntryPoint,
+            AccessDeniedHandler apiAccessDeniedHandler
     ) throws Exception {
 
         http
@@ -57,12 +66,19 @@ public class SecurityConfig {
                                 .anyRequest()
                                 .authenticated()
                 )
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(apiAuthenticationEntryPoint)
+                        .accessDeniedHandler(apiAccessDeniedHandler)
+                )
                 .oauth2ResourceServer(oauth2 ->
-                        oauth2.jwt(jwt ->
-                                jwt.jwtAuthenticationConverter(
-                                        jwtAuthenticationConverter()
+                        oauth2
+                                .authenticationEntryPoint(apiAuthenticationEntryPoint)
+                                .accessDeniedHandler(apiAccessDeniedHandler)
+                                .jwt(jwt ->
+                                        jwt.jwtAuthenticationConverter(
+                                                jwtAuthenticationConverter()
+                                        )
                                 )
-                        )
                 );
 
         return http.build();
@@ -98,6 +114,44 @@ public class SecurityConfig {
         jwtAuthenticationConverter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
 
         return jwtAuthenticationConverter;
+    }
+
+    @Bean
+    public AuthenticationEntryPoint apiAuthenticationEntryPoint(
+            ObjectMapper objectMapper
+    ) {
+        return (request, response, exception) -> {
+            ProblemDetail problem = ProblemDetail.forStatus(401);
+            problem.setTitle("Authentication required");
+            problem.setDetail(
+                    "Authentication is required or the access token is invalid"
+            );
+            problem.setInstance(URI.create(request.getRequestURI()));
+            problem.setProperty("code", "UNAUTHORIZED");
+
+            response.setStatus(401);
+            response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+            objectMapper.writeValue(response.getOutputStream(), problem);
+        };
+    }
+
+    @Bean
+    public AccessDeniedHandler apiAccessDeniedHandler(
+            ObjectMapper objectMapper
+    ) {
+        return (request, response, exception) -> {
+            ProblemDetail problem = ProblemDetail.forStatus(403);
+            problem.setTitle("Access denied");
+            problem.setDetail(
+                    "You do not have permission to perform this action"
+            );
+            problem.setInstance(URI.create(request.getRequestURI()));
+            problem.setProperty("code", "ACCESS_DENIED");
+
+            response.setStatus(403);
+            response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+            objectMapper.writeValue(response.getOutputStream(), problem);
+        };
     }
 
     @Bean

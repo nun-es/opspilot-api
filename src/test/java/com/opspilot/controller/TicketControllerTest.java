@@ -126,8 +126,19 @@ class TicketControllerTest {
                                   "type": null,
                                   "priority": null
                                 }
-                                """))
-                .andExpect(status().isBadRequest());
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Request validation failed"))
+                .andExpect(jsonPath("$.detail").value("Validation failed for 5 fields"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors.length()").value(5))
+                .andExpect(jsonPath("$.errors[0].field").value("description"))
+                .andExpect(jsonPath("$.errors[0].message").value("must not be blank"))
+                .andExpect(jsonPath("$.errors[1].field").value("managedServiceId"))
+                .andExpect(jsonPath("$.errors[1].message").value("must not be null"))
+                .andExpect(jsonPath("$.errors[2].field").value("priority"))
+                .andExpect(jsonPath("$.errors[3].field").value("title"))
+                .andExpect(jsonPath("$.errors[4].field").value("type"));
 
         verifyNoInteractions(ticketService);
     }
@@ -142,6 +153,43 @@ class TicketControllerTest {
                 .andExpect(status().isUnauthorized());
 
         verifyNoInteractions(ticketService);
+    }
+
+    @Test
+    void shouldDescribeInvalidTicketIdentifier() throws Exception {
+        mockMvc.perform(get("/api/v1/tickets/not-a-uuid")
+                        .with(authenticatedJwt(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                "AGENT"
+                        )))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid request"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Field 'ticketId' must be a valid UUID"
+                ))
+                .andExpect(jsonPath("$.code").value("INVALID_FIELD_VALUE"))
+                .andExpect(jsonPath("$.errors[0].field").value("ticketId"));
+
+        verifyNoInteractions(ticketService);
+    }
+
+    @Test
+    void shouldReturnTraceableErrorWithoutExposingInternalCause() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        when(ticketService.findAllByTenant(tenantId))
+                .thenThrow(new RuntimeException("sensitive database details"));
+
+        mockMvc.perform(get("/api/v1/tickets")
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT")))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.title").value("Internal server error"))
+                .andExpect(jsonPath("$.detail").value(
+                        "An unexpected error occurred. Contact support with the provided error ID"
+                ))
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.errorId").isNotEmpty());
     }
 
     @Test

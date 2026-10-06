@@ -1,5 +1,6 @@
 package com.opspilot.service;
 
+import com.opspilot.exception.InvalidInvitationException;
 import com.opspilot.model.User;
 import com.opspilot.model.UserInvitation;
 import com.opspilot.repository.UserInvitationRepository;
@@ -44,14 +45,17 @@ public class UserInvitationService {
     public void activateAccount(String token, String password) {
         String tokenHash = hashToken(token);
 
-        UserInvitation invitation = userInvitationRepository.findByTokenHash(tokenHash).orElseThrow(() -> new IllegalArgumentException("Invalid invitation token"));
+        UserInvitation invitation = userInvitationRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new InvalidInvitationException(
+                        "Invalid invitation token"
+                ));
 
         if (invitation.isUsed()) {
-            throw new IllegalStateException("Invitation already used");
+            throw new InvalidInvitationException("Invitation already used");
         }
 
         if (invitation.isExpired()) {
-            throw new IllegalStateException("Invitation expired");
+            throw new InvalidInvitationException("Invitation expired");
         }
 
         User user = invitation.getUser();
