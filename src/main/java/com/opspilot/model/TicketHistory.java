@@ -1,16 +1,6 @@
 package com.opspilot.model;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.ForeignKey;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinColumns;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
+
+import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -115,7 +105,9 @@ public class TicketHistory implements TenantScoped {
         this.tenant = ticket.getTenant();
         this.ticket = ticket;
         this.ticketId = ticket.getId();
-        validateSameTenant(user);
+        if (user != null) {
+            validateSameTenant(user);
+        }
         this.user = user;
         this.userId = user == null ? null : user.getId();
         this.action = action;
