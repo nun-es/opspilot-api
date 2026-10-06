@@ -24,6 +24,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Getter
@@ -201,6 +202,9 @@ public class Ticket implements TenantScoped {
     @Column(name = "first_response_due_at")
     private Instant firstResponseDueAt;
 
+    @Column(name = "first_response_at")
+    private Instant firstResponseAt;
+
     @Column(name = "resolution_due_at")
     private Instant resolutionDueAt;
 
@@ -237,26 +241,125 @@ public class Ticket implements TenantScoped {
         validateSameTenant(service);
         this.service = service;
         this.serviceId = service == null ? null : service.getId();
+        touch();
+    }
+
+    public void updateDetails(String title, String description, TicketType type) {
+        this.title = title;
+        this.description = description;
+        this.type = type;
+        touch();
+    }
+
+    public void assignTo(User user) {
+        assignToUser(user);
+    }
+
+    public void assignTo(Team team) {
+        assignToTeam(team);
     }
 
     public void assignToUser(User user) {
         validateSameTenant(user);
         this.assignedUser = user;
         this.assignedUserId = user == null ? null : user.getId();
+        touch();
     }
 
     public void assignToTeam(Team team) {
         validateSameTenant(team);
         this.assignedTeam = team;
         this.assignedTeamId = team == null ? null : team.getId();
+        touch();
     }
 
-    public void applySla(SlaPolicy slaPolicy, Instant firstResponseDueAt, Instant resolutionDueAt) {
+    public void applySla(SlaPolicy slaPolicy) {
         validateSameTenant(slaPolicy);
         this.slaPolicy = slaPolicy;
         this.slaPolicyId = slaPolicy == null ? null : slaPolicy.getId();
-        this.firstResponseDueAt = firstResponseDueAt;
-        this.resolutionDueAt = resolutionDueAt;
+
+        if (slaPolicy == null) {
+            this.firstResponseDueAt = null;
+            this.resolutionDueAt = null;
+            touch();
+            return;
+        }
+
+        Instant slaStartedAt = Instant.now();
+        this.firstResponseDueAt = slaStartedAt.plus(
+                slaPolicy.getFirstResponseMinutes(),
+                ChronoUnit.MINUTES
+        );
+        this.resolutionDueAt = slaStartedAt.plus(
+                slaPolicy.getResolutionMinutes(),
+                ChronoUnit.MINUTES
+        );
+        touch();
+    }
+
+    public void changePriority(TicketPriority priority) {
+        this.priority = priority;
+        touch();
+    }
+
+    public void markAssigned() {
+        transitionTo(TicketStatus.ASSIGNED);
+    }
+
+    public void startProgress() {
+        transitionTo(TicketStatus.IN_PROGRESS);
+    }
+
+    public void waitForCustomer() {
+        transitionTo(TicketStatus.WAITING_FOR_CUSTOMER);
+    }
+
+    public void resolve() {
+        if (status != TicketStatus.RESOLVED) {
+            resolvedAt = Instant.now();
+        }
+        closedAt = null;
+        status = TicketStatus.RESOLVED;
+        touch();
+    }
+
+    public void close() {
+        if (status != TicketStatus.CLOSED) {
+            closedAt = Instant.now();
+        }
+        status = TicketStatus.CLOSED;
+        touch();
+    }
+
+    public void cancel() {
+        transitionTo(TicketStatus.CANCELLED);
+    }
+
+    public void reopen() {
+        status = TicketStatus.OPEN;
+        resolvedAt = null;
+        closedAt = null;
+        touch();
+    }
+
+    public void markFirstResponse() {
+        if (firstResponseAt == null) {
+            firstResponseAt = Instant.now();
+            touch();
+        }
+    }
+
+    private void transitionTo(TicketStatus newStatus) {
+        status = newStatus;
+        resolvedAt = null;
+        closedAt = null;
+        touch();
+    }
+
+    private void touch() {
+        if (id != null) {
+            updatedAt = Instant.now();
+        }
     }
 
     @PrePersist
