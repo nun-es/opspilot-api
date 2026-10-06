@@ -65,6 +65,8 @@ class TicketServiceTest {
     private SlaPolicyRepository slaPolicyRepository;
     @Mock
     private TicketMapper ticketMapper;
+    @Mock
+    private TicketHistoryService ticketHistoryService;
 
     private TicketService ticketService;
 
@@ -76,7 +78,8 @@ class TicketServiceTest {
                 managedServiceRepository,
                 teamRepository,
                 slaPolicyRepository,
-                ticketMapper
+                ticketMapper,
+                ticketHistoryService
         );
     }
 
@@ -158,6 +161,9 @@ class TicketServiceTest {
                 && !created.getFirstResponseDueAt().isAfter(after.plus(Duration.ofMinutes(30))));
         assertTrue(!created.getResolutionDueAt().isBefore(before.plus(Duration.ofMinutes(240)))
                 && !created.getResolutionDueAt().isAfter(after.plus(Duration.ofMinutes(240))));
+        verify(ticketHistoryService).record(
+                created, requester, "TICKET_CREATED", null, null, null
+        );
     }
 
     @Test
@@ -316,39 +322,92 @@ class TicketServiceTest {
     void shouldUpdateTicketDetails() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
         Ticket ticket = mock(Ticket.class);
+        User actor = mock(User.class);
         UpdateTicketRequest request = new UpdateTicketRequest(
                 "Updated", "Updated description", TicketType.PROBLEM
         );
         when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
+        when(ticket.getTitle()).thenReturn("Original");
+        when(ticket.getDescription()).thenReturn("Original description");
+        when(ticket.getType()).thenReturn(TicketType.INCIDENT);
 
-        ticketService.updateTicket(ticketId, tenantId, request);
+        ticketService.updateTicket(ticketId, tenantId, actorId, request);
 
         verify(ticket).updateDetails("Updated", "Updated description", TicketType.PROBLEM);
+        verify(ticketHistoryService).record(
+                ticket, actor, "TITLE_CHANGED", "title", "Original", "Updated"
+        );
+        verify(ticketHistoryService).record(
+                ticket, actor, "DESCRIPTION_CHANGED", "description",
+                "Original description", "Updated description"
+        );
+        verify(ticketHistoryService).record(
+                ticket, actor, "TYPE_CHANGED", "type", "INCIDENT", "PROBLEM"
+        );
         verify(ticketMapper).toResponse(ticket);
+    }
+
+    @Test
+    void shouldNotRecordHistoryForUnchangedTicketDetails() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        User actor = mock(User.class);
+        UpdateTicketRequest request = new UpdateTicketRequest(
+                "Current", "Current description", TicketType.QUESTION
+        );
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
+        when(ticket.getTitle()).thenReturn(request.title());
+        when(ticket.getDescription()).thenReturn(request.description());
+        when(ticket.getType()).thenReturn(request.type());
+
+        ticketService.updateTicket(ticketId, tenantId, actorId, request);
+
+        verify(ticket).updateDetails(
+                request.title(), request.description(), request.type()
+        );
+        verifyNoInteractions(ticketHistoryService);
     }
 
     @Test
     void shouldChangePriorityAndReapplySlaForSameService() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
         UUID serviceId = UUID.randomUUID();
         Ticket ticket = mock(Ticket.class);
+        User actor = mock(User.class);
         ManagedService managedService = mock(ManagedService.class);
         SlaPolicy slaPolicy = mock(SlaPolicy.class);
         when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
+        when(ticket.getPriority()).thenReturn(TicketPriority.HIGH);
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
         when(ticket.getService()).thenReturn(managedService);
         when(managedService.getId()).thenReturn(serviceId);
         when(slaPolicyRepository.findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
                 tenantId, serviceId, TicketPriority.CRITICAL
         )).thenReturn(Optional.of(slaPolicy));
 
-        ticketService.changePriority(ticketId, tenantId, TicketPriority.CRITICAL);
+        ticketService.changePriority(
+                ticketId, tenantId, actorId, TicketPriority.CRITICAL
+        );
 
         verify(ticket).changePriority(TicketPriority.CRITICAL);
         verify(ticket).applySla(slaPolicy);
+        verify(ticketHistoryService).record(
+                ticket, actor, "PRIORITY_CHANGED", "priority", "HIGH", "CRITICAL"
+        );
         verify(ticketMapper).toResponse(ticket);
     }
 
@@ -356,11 +415,16 @@ class TicketServiceTest {
     void shouldPreservePriorityWhenNoActiveSlaExists() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
         UUID serviceId = UUID.randomUUID();
         Ticket ticket = mock(Ticket.class);
+        User actor = mock(User.class);
         ManagedService managedService = mock(ManagedService.class);
         when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
+        when(ticket.getPriority()).thenReturn(TicketPriority.HIGH);
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
         when(ticket.getService()).thenReturn(managedService);
         when(managedService.getId()).thenReturn(serviceId);
         when(slaPolicyRepository.findByTenantIdAndManagedServiceIdAndPriorityAndActiveTrue(
@@ -368,29 +432,62 @@ class TicketServiceTest {
         )).thenReturn(Optional.empty());
 
         assertThrows(SlaPolicyNotFoundException.class, () -> ticketService.changePriority(
-                ticketId, tenantId, TicketPriority.CRITICAL
+                ticketId, tenantId, actorId, TicketPriority.CRITICAL
         ));
 
         verify(ticket, never()).changePriority(any());
         verify(ticket, never()).applySla(any());
+        verifyNoInteractions(ticketHistoryService);
         verifyNoInteractions(ticketMapper);
+    }
+
+    @Test
+    void shouldIgnoreUnchangedPriorityWithoutLookingUpActorOrSla() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(ticket.getPriority()).thenReturn(TicketPriority.HIGH);
+
+        ticketService.changePriority(ticketId, tenantId, actorId, TicketPriority.HIGH);
+
+        verify(ticket, never()).changePriority(any());
+        verifyNoInteractions(
+                userRepository, slaPolicyRepository, ticketHistoryService
+        );
+        verify(ticketMapper).toResponse(ticket);
     }
 
     @Test
     void shouldMapEveryStatusToExplicitDomainAction() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
         Ticket ticket = mock(Ticket.class);
+        User actor = mock(User.class);
         when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
+        when(ticket.getStatus()).thenReturn(
+                TicketStatus.CLOSED,
+                TicketStatus.OPEN,
+                TicketStatus.ASSIGNED,
+                TicketStatus.IN_PROGRESS,
+                TicketStatus.WAITING_FOR_CUSTOMER,
+                TicketStatus.RESOLVED,
+                TicketStatus.CLOSED
+        );
 
-        ticketService.changeStatus(ticketId, tenantId, TicketStatus.OPEN);
-        ticketService.changeStatus(ticketId, tenantId, TicketStatus.ASSIGNED);
-        ticketService.changeStatus(ticketId, tenantId, TicketStatus.IN_PROGRESS);
-        ticketService.changeStatus(ticketId, tenantId, TicketStatus.WAITING_FOR_CUSTOMER);
-        ticketService.changeStatus(ticketId, tenantId, TicketStatus.RESOLVED);
-        ticketService.changeStatus(ticketId, tenantId, TicketStatus.CLOSED);
-        ticketService.changeStatus(ticketId, tenantId, TicketStatus.CANCELLED);
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.OPEN);
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.ASSIGNED);
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.IN_PROGRESS);
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.WAITING_FOR_CUSTOMER);
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.RESOLVED);
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.CLOSED);
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.CANCELLED);
 
         verify(ticket).reopen();
         verify(ticket).markAssigned();
@@ -399,23 +496,55 @@ class TicketServiceTest {
         verify(ticket).resolve();
         verify(ticket).close();
         verify(ticket).cancel();
+        verify(ticketHistoryService).record(
+                ticket, actor, "STATUS_CHANGED", "status", "CLOSED", "OPEN"
+        );
+        verify(ticketHistoryService).record(
+                ticket, actor, "STATUS_CHANGED", "status", "RESOLVED", "CLOSED"
+        );
+    }
+
+    @Test
+    void shouldIgnoreUnchangedStatusWithoutLookingUpActor() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(ticket.getStatus()).thenReturn(TicketStatus.IN_PROGRESS);
+
+        ticketService.changeStatus(
+                ticketId, tenantId, actorId, TicketStatus.IN_PROGRESS
+        );
+
+        verifyNoInteractions(userRepository, ticketHistoryService);
+        verify(ticketMapper).toResponse(ticket);
     }
 
     @Test
     void shouldAssignUserInsideRequestedTenant() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        UUID assigneeId = UUID.randomUUID();
         Ticket ticket = mock(Ticket.class);
-        User user = mock(User.class);
+        User actor = mock(User.class);
+        User assignee = mock(User.class);
         when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
-        when(userRepository.findByIdAndTenantId(userId, tenantId))
-                .thenReturn(Optional.of(user));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
+        when(userRepository.findByIdAndTenantId(assigneeId, tenantId))
+                .thenReturn(Optional.of(assignee));
+        when(assignee.getName()).thenReturn("New assignee");
 
-        ticketService.assignUser(ticketId, tenantId, userId);
+        ticketService.assignUser(ticketId, tenantId, actorId, assigneeId);
 
-        verify(ticket).assignTo(user);
+        verify(ticket).assignTo(assignee);
+        verify(ticketHistoryService).record(
+                ticket, actor, "ASSIGNEE_CHANGED", "assignee", null, "New assignee"
+        );
         verify(ticketMapper).toResponse(ticket);
     }
 
@@ -423,17 +552,25 @@ class TicketServiceTest {
     void shouldAssignTeamInsideRequestedTenant() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
         UUID teamId = UUID.randomUUID();
         Ticket ticket = mock(Ticket.class);
+        User actor = mock(User.class);
         Team team = mock(Team.class);
         when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
         when(teamRepository.findByIdAndTenantId(teamId, tenantId))
                 .thenReturn(Optional.of(team));
+        when(team.getName()).thenReturn("New team");
 
-        ticketService.assignTeam(ticketId, tenantId, teamId);
+        ticketService.assignTeam(ticketId, tenantId, actorId, teamId);
 
         verify(ticket).assignTo(team);
+        verify(ticketHistoryService).record(
+                ticket, actor, "TEAM_CHANGED", "team", null, "New team"
+        );
         verify(ticketMapper).toResponse(ticket);
     }
 

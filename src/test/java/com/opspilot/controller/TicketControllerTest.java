@@ -7,10 +7,12 @@ import com.opspilot.dto.request.TicketPriorityRequest;
 import com.opspilot.dto.request.TicketStatusRequest;
 import com.opspilot.dto.request.TicketTeamRequest;
 import com.opspilot.dto.request.UpdateTicketRequest;
+import com.opspilot.dto.response.TicketHistoryResponse;
 import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
+import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +53,8 @@ class TicketControllerTest {
 
     @MockitoBean
     private TicketService ticketService;
+    @MockitoBean
+    private TicketHistoryService ticketHistoryService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -175,7 +179,8 @@ class TicketControllerTest {
                 "Updated", "Updated description", TicketType.PROBLEM
         );
         TicketResponse response = response(TicketStatus.OPEN, TicketPriority.HIGH, null, null);
-        when(ticketService.updateTicket(ticketId, tenantId, request)).thenReturn(response);
+        when(ticketService.updateTicket(ticketId, tenantId, requesterId, request))
+                .thenReturn(response);
 
         mockMvc.perform(put("/api/v1/tickets/{ticketId}", ticketId)
                         .with(authenticatedJwt(tenantId, requesterId, "AGENT"))
@@ -183,7 +188,7 @@ class TicketControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk());
 
-        verify(ticketService).updateTicket(ticketId, tenantId, request);
+        verify(ticketService).updateTicket(ticketId, tenantId, requesterId, request);
     }
 
     @Test
@@ -192,7 +197,9 @@ class TicketControllerTest {
         UUID requesterId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         TicketPriorityRequest request = new TicketPriorityRequest(TicketPriority.CRITICAL);
-        when(ticketService.changePriority(ticketId, tenantId, TicketPriority.CRITICAL))
+        when(ticketService.changePriority(
+                ticketId, tenantId, requesterId, TicketPriority.CRITICAL
+        ))
                 .thenReturn(response(TicketStatus.OPEN, TicketPriority.CRITICAL, null, null));
 
         mockMvc.perform(patch("/api/v1/tickets/{ticketId}/priority", ticketId)
@@ -202,7 +209,9 @@ class TicketControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.priority").value("CRITICAL"));
 
-        verify(ticketService).changePriority(ticketId, tenantId, TicketPriority.CRITICAL);
+        verify(ticketService).changePriority(
+                ticketId, tenantId, requesterId, TicketPriority.CRITICAL
+        );
     }
 
     @Test
@@ -211,7 +220,9 @@ class TicketControllerTest {
         UUID requesterId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         TicketStatusRequest request = new TicketStatusRequest(TicketStatus.RESOLVED);
-        when(ticketService.changeStatus(ticketId, tenantId, TicketStatus.RESOLVED))
+        when(ticketService.changeStatus(
+                ticketId, tenantId, requesterId, TicketStatus.RESOLVED
+        ))
                 .thenReturn(response(TicketStatus.RESOLVED, TicketPriority.HIGH, null, null));
 
         mockMvc.perform(patch("/api/v1/tickets/{ticketId}/status", ticketId)
@@ -221,7 +232,9 @@ class TicketControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RESOLVED"));
 
-        verify(ticketService).changeStatus(ticketId, tenantId, TicketStatus.RESOLVED);
+        verify(ticketService).changeStatus(
+                ticketId, tenantId, requesterId, TicketStatus.RESOLVED
+        );
     }
 
     @Test
@@ -231,7 +244,7 @@ class TicketControllerTest {
         UUID ticketId = UUID.randomUUID();
         UUID assigneeId = UUID.randomUUID();
         TicketAssigneeRequest request = new TicketAssigneeRequest(assigneeId);
-        when(ticketService.assignUser(ticketId, tenantId, assigneeId))
+        when(ticketService.assignUser(ticketId, tenantId, requesterId, assigneeId))
                 .thenReturn(response(TicketStatus.OPEN, TicketPriority.HIGH, assigneeId, null));
 
         mockMvc.perform(patch("/api/v1/tickets/{ticketId}/assignee", ticketId)
@@ -241,7 +254,7 @@ class TicketControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assignedUserId").value(assigneeId.toString()));
 
-        verify(ticketService).assignUser(ticketId, tenantId, assigneeId);
+        verify(ticketService).assignUser(ticketId, tenantId, requesterId, assigneeId);
     }
 
     @Test
@@ -251,7 +264,7 @@ class TicketControllerTest {
         UUID ticketId = UUID.randomUUID();
         UUID teamId = UUID.randomUUID();
         TicketTeamRequest request = new TicketTeamRequest(teamId);
-        when(ticketService.assignTeam(ticketId, tenantId, teamId))
+        when(ticketService.assignTeam(ticketId, tenantId, requesterId, teamId))
                 .thenReturn(response(TicketStatus.OPEN, TicketPriority.HIGH, null, teamId));
 
         mockMvc.perform(patch("/api/v1/tickets/{ticketId}/team", ticketId)
@@ -261,7 +274,42 @@ class TicketControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.teamId").value(teamId.toString()));
 
-        verify(ticketService).assignTeam(ticketId, tenantId, teamId);
+        verify(ticketService).assignTeam(ticketId, tenantId, requesterId, teamId);
+    }
+
+    @Test
+    void shouldListTicketHistoryInsideJwtTenant() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID historyId = UUID.randomUUID();
+        Instant createdAt = Instant.now();
+        TicketHistoryResponse response = new TicketHistoryResponse(
+                historyId,
+                "STATUS_CHANGED",
+                "status",
+                "OPEN",
+                "IN_PROGRESS",
+                requesterId,
+                "Agent",
+                createdAt
+        );
+        when(ticketHistoryService.findAllByTicket(ticketId, tenantId))
+                .thenReturn(List.of(response));
+
+        mockMvc.perform(get("/api/v1/tickets/{ticketId}/history", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(historyId.toString()))
+                .andExpect(jsonPath("$[0].action").value("STATUS_CHANGED"))
+                .andExpect(jsonPath("$[0].fieldName").value("status"))
+                .andExpect(jsonPath("$[0].oldValue").value("OPEN"))
+                .andExpect(jsonPath("$[0].newValue").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$[0].userId").value(requesterId.toString()))
+                .andExpect(jsonPath("$[0].userName").value("Agent"))
+                .andExpect(jsonPath("$[0].createdAt").value(createdAt.toString()));
+
+        verify(ticketHistoryService).findAllByTicket(ticketId, tenantId);
     }
 
     private RequestPostProcessor authenticatedJwt(

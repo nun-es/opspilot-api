@@ -14,6 +14,7 @@ import com.opspilot.service.ManagedServiceService;
 import com.opspilot.service.SlaPolicyService;
 import com.opspilot.service.TeamMemberService;
 import com.opspilot.service.TeamService;
+import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketService;
 import com.opspilot.service.UserInvitationService;
 import com.opspilot.service.UserService;
@@ -82,6 +83,8 @@ class OpenApiDocumentationTest {
     @MockitoBean
     private TicketService ticketService;
     @MockitoBean
+    private TicketHistoryService ticketHistoryService;
+    @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
     private JwtDecoder jwtDecoder;
@@ -147,6 +150,15 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/tickets'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/history'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/history'].get.parameters[0].name")
+                        .value("ticketId"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/history'].get.responses['200'].content['*/*'].schema.type")
+                        .value("array"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/history'].get.responses['200'].content['*/*'].schema.items['$ref']")
+                        .value("#/components/schemas/TicketHistoryResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/history'].get.security[0].bearerAuth")
+                        .isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/priority'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/status'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/assignee'].patch").exists())
