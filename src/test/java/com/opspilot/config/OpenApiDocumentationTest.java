@@ -3,12 +3,14 @@ package com.opspilot.config;
 import com.opspilot.controller.AuthController;
 import com.opspilot.controller.OrganizationController;
 import com.opspilot.controller.ManagedServiceController;
+import com.opspilot.controller.SlaPolicyController;
 import com.opspilot.controller.TeamController;
 import com.opspilot.controller.TeamMemberController;
 import com.opspilot.controller.UserController;
 import com.opspilot.service.AuthService;
 import com.opspilot.service.OrganizationService;
 import com.opspilot.service.ManagedServiceService;
+import com.opspilot.service.SlaPolicyService;
 import com.opspilot.service.TeamMemberService;
 import com.opspilot.service.TeamService;
 import com.opspilot.service.UserInvitationService;
@@ -40,7 +42,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         UserController.class,
         TeamController.class,
         TeamMemberController.class,
-        ManagedServiceController.class
+        ManagedServiceController.class,
+        SlaPolicyController.class
 })
 @Import({SecurityConfig.class, OpenApiConfig.class})
 @ImportAutoConfiguration({
@@ -71,6 +74,8 @@ class OpenApiDocumentationTest {
     private TeamMemberService teamMemberService;
     @MockitoBean
     private ManagedServiceService managedServiceService;
+    @MockitoBean
+    private SlaPolicyService slaPolicyService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -116,7 +121,18 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}/status'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}/status'].patch.requestBody.content['application/json'].schema['$ref']")
                         .value("#/components/schemas/ManagedServiceStatusRequest"))
-                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}/status'].patch.security[0].bearerAuth").isArray());
+                .andExpect(jsonPath("$.paths['/api/v1/services/{serviceId}/status'].patch.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies'].post.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/SlaPolicyRequest"))
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies/{slaPolicyId}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies/{slaPolicyId}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies/{slaPolicyId}'].delete").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies/{slaPolicyId}'].get.parameters[0].name")
+                        .value("slaPolicyId"))
+                .andExpect(jsonPath("$.paths['/api/v1/sla-policies/{slaPolicyId}'].put.security[0].bearerAuth")
+                        .isArray());
     }
 
     @Test
