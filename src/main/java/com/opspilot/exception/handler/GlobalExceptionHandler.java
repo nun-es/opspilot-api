@@ -13,6 +13,7 @@ import com.opspilot.exception.TeamMemberNotFoundException;
 import com.opspilot.exception.TeamNotFoundException;
 import com.opspilot.exception.TenantMismatchException;
 import com.opspilot.exception.TenantNotFoundException;
+import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.exception.UserNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,6 +102,7 @@ public class GlobalExceptionHandler {
             ManagedServiceNotFoundException.class,
             SlaPolicyNotFoundException.class,
             TenantNotFoundException.class,
+            TicketNotFoundException.class,
             UserNotFoundException.class
     })
     public ProblemDetail handleResourceNotFound(RuntimeException exception) {
