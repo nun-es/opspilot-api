@@ -1,0 +1,172 @@
+package com.opspilot.model;
+
+import com.opspilot.enums.AiAnalysisStatus;
+import com.opspilot.enums.TicketPriority;
+import com.opspilot.enums.TicketType;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Getter
+@Entity
+@Table(
+        name = "ticket_ai_analyses",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uq_ticket_ai_analyses_ticket",
+                columnNames = {"tenant_id", "ticket_id"}
+        ),
+        indexes = {
+                @Index(
+                        name = "idx_ticket_ai_analyses_tenant_id",
+                        columnList = "tenant_id"
+                ),
+                @Index(
+                        name = "idx_ticket_ai_analyses_status",
+                        columnList = "tenant_id,status"
+                )
+        }
+)
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class TicketAiAnalysis implements TenantScoped {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "tenant_id",
+            nullable = false,
+            updatable = false,
+            foreignKey = @ForeignKey(
+                    name = "fk_ticket_ai_analyses_tenant"
+            )
+    )
+    private Tenant tenant;
+
+    @Getter(AccessLevel.NONE)
+    @Column(
+            name = "tenant_id",
+            insertable = false,
+            updatable = false
+    )
+    private UUID tenantId;
+
+    @Column(
+            name = "ticket_id",
+            nullable = false,
+            updatable = false
+    )
+    private UUID ticketId;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumns(
+            value = {
+                    @JoinColumn(
+                            name = "ticket_id",
+                            referencedColumnName = "id",
+                            insertable = false,
+                            updatable = false
+                    ),
+                    @JoinColumn(
+                            name = "tenant_id",
+                            referencedColumnName = "tenant_id",
+                            insertable = false,
+                            updatable = false
+                    )
+            },
+            foreignKey = @ForeignKey(
+                    name = "fk_ticket_ai_analyses_ticket"
+            )
+    )
+    private Ticket ticket;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "suggested_priority", length = 30)
+    private TicketPriority suggestedPriority;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "suggested_type", length = 30)
+    private TicketType suggestedType;
+
+    @Column(name = "summary", columnDefinition = "TEXT")
+    private String summary;
+
+    @Column(name = "reason", columnDefinition = "TEXT")
+    private String reason;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 30)
+    private AiAnalysisStatus status;
+
+    @Column(name = "model_name", nullable = false, length = 100)
+    private String modelName;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    public TicketAiAnalysis(
+            Ticket ticket,
+            String modelName
+    ) {
+        this.tenant = ticket.getTenant();
+        this.ticket = ticket;
+        this.ticketId = ticket.getId();
+        this.modelName = modelName;
+        this.status = AiAnalysisStatus.PENDING;
+    }
+
+    public void complete(
+            TicketPriority suggestedPriority,
+            TicketType suggestedType,
+            String summary,
+            String reason
+    ) {
+        this.suggestedPriority = suggestedPriority;
+        this.suggestedType = suggestedType;
+        this.summary = summary;
+        this.reason = reason;
+        this.status = AiAnalysisStatus.COMPLETED;
+    }
+
+    public void fail() {
+        this.status = AiAnalysisStatus.FAILED;
+    }
+
+    public void retry(String modelName) {
+        this.modelName = modelName;
+        this.suggestedPriority = null;
+        this.suggestedType = null;
+        this.summary = null;
+        this.reason = null;
+        this.status = AiAnalysisStatus.PENDING;
+    }
+
+    @PrePersist
+    private void prePersist() {
+        Instant now = Instant.now();
+
+        if (createdAt == null) {
+            createdAt = now;
+        }
+
+        if (updatedAt == null) {
+            updatedAt = now;
+        }
+
+        this.ticketId = ticket.getId();
+    }
+
+    @PreUpdate
+    private void preUpdate() {
+        this.updatedAt = Instant.now();
+    }
+}
