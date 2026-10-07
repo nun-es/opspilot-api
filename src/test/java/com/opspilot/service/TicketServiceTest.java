@@ -13,6 +13,7 @@ import com.opspilot.exception.TeamNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.exception.UserNotFoundException;
 import com.opspilot.mapper.TicketMapper;
+import com.opspilot.messaging.event.TicketCreatedEvent;
 import com.opspilot.model.ManagedService;
 import com.opspilot.model.SlaPolicy;
 import com.opspilot.model.Team;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
@@ -67,6 +69,8 @@ class TicketServiceTest {
     private TicketMapper ticketMapper;
     @Mock
     private TicketHistoryService ticketHistoryService;
+    @Mock
+    private ApplicationEventPublisher applicationEventPublisher;
 
     private TicketService ticketService;
 
@@ -79,7 +83,8 @@ class TicketServiceTest {
                 teamRepository,
                 slaPolicyRepository,
                 ticketMapper,
-                ticketHistoryService
+                ticketHistoryService,
+                applicationEventPublisher
         );
     }
 
@@ -164,6 +169,12 @@ class TicketServiceTest {
         verify(ticketHistoryService).record(
                 created, requester, "TICKET_CREATED", null, null, null
         );
+        ArgumentCaptor<TicketCreatedEvent> eventCaptor = ArgumentCaptor.forClass(
+                TicketCreatedEvent.class
+        );
+        verify(applicationEventPublisher).publishEvent(eventCaptor.capture());
+        assertEquals(created.getId(), eventCaptor.getValue().ticketId());
+        assertEquals(tenantId, eventCaptor.getValue().tenantId());
     }
 
     @Test

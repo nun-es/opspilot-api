@@ -8,8 +8,10 @@ import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
 import com.opspilot.exception.*;
 import com.opspilot.mapper.TicketMapper;
+import com.opspilot.messaging.event.TicketCreatedEvent;
 import com.opspilot.model.*;
 import com.opspilot.repository.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +28,7 @@ public class TicketService {
     private final SlaPolicyRepository slaPolicyRepository;
     private final TicketMapper ticketMapper;
     private final TicketHistoryService ticketHistoryService;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
     public TicketService(
             TicketRepository ticketRepository,
@@ -33,7 +36,9 @@ public class TicketService {
             ManagedServiceRepository managedServiceRepository,
             TeamRepository teamRepository,
             SlaPolicyRepository slaPolicyRepository,
-            TicketMapper ticketMapper, TicketHistoryService ticketHistoryService
+            TicketMapper ticketMapper,
+            TicketHistoryService ticketHistoryService,
+            ApplicationEventPublisher applicationEventPublisher
     ) {
         this.ticketRepository = ticketRepository;
         this.userRepository = userRepository;
@@ -42,6 +47,7 @@ public class TicketService {
         this.slaPolicyRepository = slaPolicyRepository;
         this.ticketMapper = ticketMapper;
         this.ticketHistoryService = ticketHistoryService;
+        this.applicationEventPublisher = applicationEventPublisher;
     }
 
     @Transactional
@@ -91,6 +97,11 @@ public class TicketService {
                 null,
                 null
         );
+
+        applicationEventPublisher.publishEvent(new TicketCreatedEvent(
+                ticketCreated.getId(),
+                tenantId
+        ));
 
         return ticketMapper.toResponse(ticketCreated);
     }
