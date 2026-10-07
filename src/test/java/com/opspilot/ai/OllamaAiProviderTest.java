@@ -1,0 +1,92 @@
+package com.opspilot.ai;
+
+import com.opspilot.dto.ai.TicketAiResult;
+import com.opspilot.enums.TicketPriority;
+import com.opspilot.enums.TicketType;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+class OllamaAiProviderTest {
+
+    private MockRestServiceServer server;
+    private OllamaAiProvider provider;
+
+    @BeforeEach
+    void setUp() {
+        RestClient.Builder builder = RestClient.builder();
+        server = MockRestServiceServer.bindTo(builder).build();
+        provider = new OllamaAiProvider(
+                builder,
+                new ObjectMapper(),
+                "http://ollama:11434",
+                "qwen2.5:3b"
+        );
+    }
+
+    @Test
+    void shouldSendTicketContextAndDeserializeStructuredResult() {
+        server.expect(requestTo("http://ollama:11434/api/generate"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.model").value("qwen2.5:3b"))
+                .andExpect(jsonPath("$.format").value("json"))
+                .andExpect(jsonPath("$.stream").value(false))
+                .andExpect(jsonPath("$.prompt").value(containsString("Payment unavailable")))
+                .andExpect(jsonPath("$.prompt").value(containsString("Customers receive error 500")))
+                .andExpect(jsonPath("$.prompt").value(containsString("Payments")))
+                .andExpect(jsonPath("$.prompt").value(containsString("[LOW, MEDIUM, HIGH, CRITICAL]")))
+                .andExpect(jsonPath("$.prompt").value(containsString("[REQUEST, QUESTION, PROBLEM, INCIDENT]")))
+                .andRespond(withSuccess("""
+                        {
+                          "model": "qwen2.5:3b",
+                          "response": "{\\\"suggestedPriority\\\":\\\"CRITICAL\\\",\\\"suggestedType\\\":\\\"INCIDENT\\\",\\\"summary\\\":\\\"Payments unavailable\\\",\\\"reason\\\":\\\"Production outage\\\"}",
+                          "done": true
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        TicketAiResult result = provider.analyzeTicket(
+                "Payment unavailable",
+                "Customers receive error 500",
+                "Payments"
+        );
+
+        assertEquals(TicketPriority.CRITICAL, result.suggestedPriority());
+        assertEquals(TicketType.INCIDENT, result.suggestedType());
+        assertEquals("Payments unavailable", result.summary());
+        assertEquals("Production outage", result.reason());
+        server.verify();
+    }
+
+    @Test
+    void shouldRejectResponseWithoutGeneratedContent() {
+        server.expect(requestTo("http://ollama:11434/api/generate"))
+                .andRespond(withSuccess("""
+                        {
+                          "model": "qwen2.5:3b",
+                          "done": true
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> provider.analyzeTicket("Title", "Description", "Service")
+        );
+
+        assertEquals("Ollama returned an empty response", exception.getMessage());
+        server.verify();
+    }
+}
