@@ -4,6 +4,8 @@ import com.opspilot.dto.ai.AiTeamOption;
 import com.opspilot.dto.ai.TicketAiResult;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
+import com.opspilot.exception.AiProviderPermanentException;
+import com.opspilot.exception.AiProviderTransientException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -23,6 +25,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 
 class OllamaAiProviderTest {
 
@@ -31,12 +34,12 @@ class OllamaAiProviderTest {
 
     @BeforeEach
     void setUp() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = RestClient.builder()
+                .baseUrl("http://ollama:11434");
         server = MockRestServiceServer.bindTo(builder).build();
         provider = new OllamaAiProvider(
-                builder,
+                builder.build(),
                 new ObjectMapper(),
-                "http://ollama:11434",
                 "qwen2.5:3b"
         );
     }
@@ -57,10 +60,11 @@ class OllamaAiProviderTest {
                 .andExpect(jsonPath("$.prompt").value(containsString("Platform Team")))
                 .andExpect(jsonPath("$.prompt").value(containsString("[LOW, MEDIUM, HIGH, CRITICAL]")))
                 .andExpect(jsonPath("$.prompt").value(containsString("[REQUEST, QUESTION, PROBLEM, INCIDENT]")))
+                .andExpect(jsonPath("$.prompt").value(containsString("suggestedActions")))
                 .andRespond(withSuccess("""
                         {
                           "model": "qwen2.5:3b",
-                          "response": "{\\\"suggestedPriority\\\":\\\"CRITICAL\\\",\\\"suggestedType\\\":\\\"INCIDENT\\\",\\\"suggestedTeamId\\\":\\\"%s\\\",\\\"summary\\\":\\\"Payments unavailable\\\",\\\"reason\\\":\\\"Production outage\\\"}",
+                          "response": "{\\\"suggestedPriority\\\":\\\"CRITICAL\\\",\\\"suggestedType\\\":\\\"INCIDENT\\\",\\\"suggestedTeamId\\\":\\\"%s\\\",\\\"suggestedActions\\\":[\\\"Check the payment service health\\\",\\\"Inspect recent error logs\\\",\\\"Verify upstream dependencies\\\"],\\\"summary\\\":\\\"Payments unavailable\\\",\\\"reason\\\":\\\"Production outage\\\"}",
                           "done": true
                         }
                         """.formatted(teamId), MediaType.APPLICATION_JSON));
@@ -75,6 +79,14 @@ class OllamaAiProviderTest {
         assertEquals(TicketPriority.CRITICAL, result.suggestedPriority());
         assertEquals(TicketType.INCIDENT, result.suggestedType());
         assertEquals(teamId, result.suggestedTeamId());
+        assertEquals(
+                List.of(
+                        "Check the payment service health",
+                        "Inspect recent error logs",
+                        "Verify upstream dependencies"
+                ),
+                result.suggestedActions()
+        );
         assertEquals("Payments unavailable", result.summary());
         assertEquals("Production outage", result.reason());
         server.verify();
@@ -90,12 +102,46 @@ class OllamaAiProviderTest {
                         }
                         """, MediaType.APPLICATION_JSON));
 
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        AiProviderPermanentException exception = assertThrows(
+                AiProviderPermanentException.class,
                 () -> provider.analyzeTicket("Title", "Description", "Service", List.of())
         );
 
         assertEquals("Ollama returned an empty response", exception.getMessage());
+        server.verify();
+    }
+
+    @Test
+    void shouldClassifyInvalidGeneratedJsonAsPermanentFailure() {
+        server.expect(requestTo("http://ollama:11434/api/generate"))
+                .andRespond(withSuccess("""
+                        {
+                          "model": "qwen2.5:3b",
+                          "response": "not-json",
+                          "done": true
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        AiProviderPermanentException exception = assertThrows(
+                AiProviderPermanentException.class,
+                () -> provider.analyzeTicket("Title", "Description", "Service", List.of())
+        );
+
+        assertEquals("Ollama returned invalid analysis JSON", exception.getMessage());
+        server.verify();
+    }
+
+    @Test
+    void shouldClassifyOllamaServerErrorAsTransientFailure() {
+        server.expect(requestTo("http://ollama:11434/api/generate"))
+                .andRespond(withServerError());
+
+        AiProviderTransientException exception = assertThrows(
+                AiProviderTransientException.class,
+                () -> provider.analyzeTicket("Title", "Description", "Service", List.of())
+        );
+
+        assertEquals("Ollama temporarily failed with HTTP 500", exception.getMessage());
         server.verify();
     }
 }
