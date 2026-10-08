@@ -16,6 +16,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -68,7 +70,11 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
                 TicketType.INCIDENT,
                 suggestedTeam.getId(),
                 "Payments unavailable",
-                "Production outage"
+                "Production outage",
+                List.of(
+                        "Check the payment service health",
+                        "Inspect recent error logs"
+                )
         );
         TicketAiAnalysis saved = analysisRepository.saveAndFlush(analysis);
         entityManager.clear();
@@ -86,6 +92,13 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
         assertEquals(suggestedTeam.getId(), reloaded.getSuggestedTeamId());
         assertEquals("Payments unavailable", reloaded.getSummary());
         assertEquals("Production outage", reloaded.getReason());
+        assertEquals(
+                List.of(
+                        "Check the payment service health",
+                        "Inspect recent error logs"
+                ),
+                reloaded.getSuggestedActions()
+        );
         assertEquals("qwen2.5:3b", reloaded.getModelName());
         assertNotNull(reloaded.getCreatedAt());
         assertNotNull(reloaded.getUpdatedAt());

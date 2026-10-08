@@ -4,12 +4,18 @@ import com.opspilot.enums.AiAnalysisStatus;
 import com.opspilot.enums.AiReviewStatus;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
+
 import jakarta.persistence.*;
+
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -95,25 +101,30 @@ public class TicketAiAnalysis implements TenantScoped {
     @Column(name = "suggested_type", length = 30)
     private TicketType suggestedType;
 
+    @Column(name = "suggested_team_id")
+    private UUID suggestedTeamId;
+
     @Column(name = "summary", columnDefinition = "TEXT")
     private String summary;
 
     @Column(name = "reason", columnDefinition = "TEXT")
     private String reason;
 
+    // Nova funcionalidade: ações sugeridas pela IA
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "suggested_actions", columnDefinition = "jsonb")
+    private List<String> suggestedActions;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private AiAnalysisStatus status;
 
-    @Column(name = "model_name", nullable = false, length = 100)
-    private String modelName;
-
     @Enumerated(EnumType.STRING)
-    @Column(name = "review_status", nullable = false)
+    @Column(name = "review_status", nullable = false, length = 30)
     private AiReviewStatus reviewStatus = AiReviewStatus.PENDING;
 
-    @Column(name = "suggested_team_id")
-    private UUID suggestedTeamId;
+    @Column(name = "model_name", nullable = false, length = 100)
+    private String modelName;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -137,13 +148,15 @@ public class TicketAiAnalysis implements TenantScoped {
             TicketType suggestedType,
             UUID suggestedTeamId,
             String summary,
-            String reason
+            String reason,
+            List<String> suggestedActions
     ) {
         this.suggestedPriority = suggestedPriority;
         this.suggestedType = suggestedType;
         this.suggestedTeamId = suggestedTeamId;
         this.summary = summary;
         this.reason = reason;
+        this.suggestedActions = List.copyOf(suggestedActions);
         this.status = AiAnalysisStatus.COMPLETED;
     }
 
@@ -166,7 +179,9 @@ public class TicketAiAnalysis implements TenantScoped {
         this.suggestedTeamId = null;
         this.summary = null;
         this.reason = null;
+        this.suggestedActions = null;
         this.status = AiAnalysisStatus.PENDING;
+        this.reviewStatus = AiReviewStatus.PENDING;
     }
 
     @PrePersist

@@ -6,6 +6,7 @@ import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record TicketAiAnalysisResponse(
@@ -16,6 +17,7 @@ public record TicketAiAnalysisResponse(
         UUID suggestedTeamId,
         String summary,
         String reason,
+        List<String> suggestedActions,
         AiAnalysisStatus status,
         AiReviewStatus reviewStatus,
         String modelName,

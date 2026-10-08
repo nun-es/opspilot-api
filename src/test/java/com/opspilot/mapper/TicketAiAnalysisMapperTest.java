@@ -14,6 +14,7 @@ import org.mapstruct.factory.Mappers;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -53,7 +54,8 @@ class TicketAiAnalysisMapperTest {
                 TicketType.INCIDENT,
                 teamId,
                 "Payments unavailable",
-                "Production outage"
+                "Production outage",
+                List.of("Inspect recent error logs")
         );
         ReflectionTestUtils.setField(analysis, "id", analysisId);
         ReflectionTestUtils.setField(analysis, "createdAt", createdAt);
@@ -68,6 +70,10 @@ class TicketAiAnalysisMapperTest {
         assertEquals(teamId, response.suggestedTeamId());
         assertEquals("Payments unavailable", response.summary());
         assertEquals("Production outage", response.reason());
+        assertEquals(
+                List.of("Inspect recent error logs"),
+                response.suggestedActions()
+        );
         assertEquals(analysis.getStatus(), response.status());
         assertEquals(AiReviewStatus.PENDING, response.reviewStatus());
         assertEquals("qwen2.5:3b", response.modelName());

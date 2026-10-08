@@ -1,98 +1,69 @@
 package com.opspilot.service;
 
 import com.opspilot.ai.AiProvider;
-import com.opspilot.dto.ai.AiTeamOption;
 import com.opspilot.dto.ai.TicketAiResult;
 import com.opspilot.dto.response.TicketAiAnalysisResponse;
 import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.enums.AiAnalysisStatus;
 import com.opspilot.enums.AiReviewStatus;
+import com.opspilot.exception.AiProviderPermanentException;
 import com.opspilot.exception.TicketAiAnalysisNotFoundException;
-import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.mapper.TicketAiAnalysisMapper;
-import com.opspilot.model.Ticket;
 import com.opspilot.model.TicketAiAnalysis;
-import com.opspilot.repository.TeamRepository;
 import com.opspilot.repository.TicketAiAnalysisRepository;
-import com.opspilot.repository.TicketRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.UUID;
 
 @Service
 public class TicketAiService {
 
-    private final TicketRepository ticketRepository;
     private final TicketAiAnalysisRepository ticketAiAnalysisRepository;
     private final TicketAiAnalysisMapper ticketAiAnalysisMapper;
     private final AiProvider aiProvider;
-    private final String model;
     private final TicketService ticketService;
-    private final TeamRepository teamRepository;
+    private final TicketAiAnalysisPersistenceService persistenceService;
 
     public TicketAiService(
-            TicketRepository ticketRepository,
             TicketAiAnalysisRepository ticketAiAnalysisRepository,
             TicketAiAnalysisMapper ticketAiAnalysisMapper,
             AiProvider aiProvider,
-            @Value("${app.ai.ollama.model}") String model, TicketService ticketService, TeamRepository teamRepository
+            TicketService ticketService,
+            TicketAiAnalysisPersistenceService persistenceService
     ) {
-        this.ticketRepository = ticketRepository;
         this.ticketAiAnalysisRepository = ticketAiAnalysisRepository;
         this.ticketAiAnalysisMapper = ticketAiAnalysisMapper;
         this.aiProvider = aiProvider;
-        this.model = model;
         this.ticketService = ticketService;
-        this.teamRepository = teamRepository;
+        this.persistenceService = persistenceService;
     }
 
-    @Transactional
     public TicketAiAnalysisResponse analyze(UUID ticketId, UUID tenantId) {
-        Ticket ticket = ticketRepository.findByIdAndTenantId(ticketId, tenantId).orElseThrow(TicketNotFoundException::new);
-        List<AiTeamOption> availableTeams = teamRepository.findAllByTenantId(tenantId).stream().map(team -> new AiTeamOption(team.getId(), team.getName())).toList();
-
-        TicketAiAnalysis analysis = ticketAiAnalysisRepository.findByTicketIdAndTenantId(ticketId, tenantId)
-                .orElseGet(() -> new TicketAiAnalysis(ticket, model));
-
-        if (analysis.getId() != null) {
-            analysis.retry(model);
+        TicketAiAnalysisPersistenceService.Preparation preparation =
+                persistenceService.prepare(ticketId, tenantId);
+        if (!preparation.shouldProcess()) {
+            return preparation.completedResponse();
         }
 
-        ticketAiAnalysisRepository.save(analysis);
+        TicketAiAnalysisPersistenceService.Work work = preparation.work();
+        TicketAiResult result = aiProvider.analyzeTicket(
+                work.title(),
+                work.description(),
+                work.managedServiceName(),
+                work.availableTeams()
+        );
 
-        try {
-            TicketAiResult result = aiProvider.analyzeTicket(
-                    ticket.getTitle(),
-                    ticket.getDescription(),
-                    ticket.getService().getName(),
-                    availableTeams
+        if (result.suggestedTeamId() != null &&
+                work.availableTeams().stream().noneMatch(
+                        team -> team.id().equals(result.suggestedTeamId())
+                )) {
+            throw new AiProviderPermanentException(
+                    "AI suggested a team not available for this tenant"
             );
-
-            if (result.suggestedTeamId() != null &&
-                    availableTeams.stream().noneMatch(
-                            team -> team.id().equals(result.suggestedTeamId())
-                    )) {
-                throw new IllegalStateException(
-                        "AI suggested a team not available for this tenant"
-                );
-            }
-
-            analysis.complete(
-                    result.suggestedPriority(),
-                    result.suggestedType(),
-                    result.suggestedTeamId(),
-                    result.summary(),
-                    result.reason()
-            );
-
-        } catch (RuntimeException exception) {
-            analysis.fail();
         }
 
-        return ticketAiAnalysisMapper.toResponse(analysis);
+        return persistenceService.complete(ticketId, tenantId, result);
     }
 
     @Transactional(readOnly = true)

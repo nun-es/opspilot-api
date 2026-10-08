@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,7 +62,11 @@ class TicketAiAnalysisTest {
                 TicketType.INCIDENT,
                 teamId,
                 "Payments unavailable",
-                "Production outage"
+                "Production outage",
+                List.of(
+                        "Check the payment service health",
+                        "Inspect recent error logs"
+                )
         );
 
         assertEquals(AiAnalysisStatus.COMPLETED, analysis.getStatus());
@@ -70,6 +75,13 @@ class TicketAiAnalysisTest {
         assertEquals(teamId, analysis.getSuggestedTeamId());
         assertEquals("Payments unavailable", analysis.getSummary());
         assertEquals("Production outage", analysis.getReason());
+        assertEquals(
+                List.of(
+                        "Check the payment service health",
+                        "Inspect recent error logs"
+                ),
+                analysis.getSuggestedActions()
+        );
     }
 
     @Test
@@ -80,7 +92,8 @@ class TicketAiAnalysisTest {
                 TicketType.INCIDENT,
                 teamId,
                 "Old summary",
-                "Old reason"
+                "Old reason",
+                List.of("Old action")
         );
 
         analysis.retry("llama3.2:3b");
@@ -92,6 +105,7 @@ class TicketAiAnalysisTest {
         assertNull(analysis.getSuggestedTeamId());
         assertNull(analysis.getSummary());
         assertNull(analysis.getReason());
+        assertNull(analysis.getSuggestedActions());
     }
 
     @Test

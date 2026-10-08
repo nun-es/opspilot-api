@@ -15,18 +15,14 @@ import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.mapper.TicketAiAnalysisMapper;
 import com.opspilot.model.ManagedService;
-import com.opspilot.model.Team;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.Ticket;
 import com.opspilot.model.TicketAiAnalysis;
 import com.opspilot.model.User;
 import com.opspilot.repository.TicketAiAnalysisRepository;
-import com.opspilot.repository.TicketRepository;
-import com.opspilot.repository.TeamRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -37,7 +33,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,8 +47,6 @@ class TicketAiServiceTest {
     private static final String MODEL = "qwen2.5:3b";
 
     @Mock
-    private TicketRepository ticketRepository;
-    @Mock
     private TicketAiAnalysisRepository analysisRepository;
     @Mock
     private TicketAiAnalysisMapper mapper;
@@ -62,20 +55,18 @@ class TicketAiServiceTest {
     @Mock
     private TicketService ticketService;
     @Mock
-    private TeamRepository teamRepository;
+    private TicketAiAnalysisPersistenceService persistenceService;
 
     private TicketAiService service;
 
     @BeforeEach
     void setUp() {
         service = new TicketAiService(
-                ticketRepository,
                 analysisRepository,
                 mapper,
                 aiProvider,
-                MODEL,
                 ticketService,
-                teamRepository
+                persistenceService
         );
     }
 
@@ -84,110 +75,73 @@ class TicketAiServiceTest {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = ticket(tenantId, ticketId);
+        List<String> suggestedActions = List.of(
+                "Check the payment service health",
+                "Inspect recent error logs",
+                "Verify upstream dependencies"
+        );
         TicketAiResult result = new TicketAiResult(
                 TicketPriority.CRITICAL,
                 TicketType.INCIDENT,
                 null,
+                suggestedActions,
                 "Payments unavailable",
                 "Production outage"
         );
         TicketAiAnalysisResponse expected = response(ticketId, AiAnalysisStatus.COMPLETED);
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.of(ticket));
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.empty());
-        when(teamRepository.findAllByTenantId(tenantId)).thenReturn(List.of());
+        TicketAiAnalysisPersistenceService.Work work = work(ticket, List.of());
+        when(persistenceService.prepare(ticketId, tenantId)).thenReturn(
+                TicketAiAnalysisPersistenceService.Preparation.process(work)
+        );
         when(aiProvider.analyzeTicket(
                 ticket.getTitle(), ticket.getDescription(), ticket.getService().getName(), List.of()
         )).thenReturn(result);
-        when(mapper.toResponse(any(TicketAiAnalysis.class))).thenReturn(expected);
+        when(persistenceService.complete(ticketId, tenantId, result))
+                .thenReturn(expected);
 
         TicketAiAnalysisResponse actual = service.analyze(ticketId, tenantId);
 
         assertSame(expected, actual);
-        ArgumentCaptor<TicketAiAnalysis> captor = ArgumentCaptor.forClass(
-                TicketAiAnalysis.class
-        );
-        verify(analysisRepository).save(captor.capture());
-        TicketAiAnalysis analysis = captor.getValue();
-        assertSame(ticket, analysis.getTicket());
-        assertEquals(MODEL, analysis.getModelName());
-        assertEquals(AiAnalysisStatus.COMPLETED, analysis.getStatus());
-        assertEquals(TicketPriority.CRITICAL, analysis.getSuggestedPriority());
-        assertEquals(TicketType.INCIDENT, analysis.getSuggestedType());
-        assertEquals("Payments unavailable", analysis.getSummary());
-        assertEquals("Production outage", analysis.getReason());
+        verify(persistenceService).complete(ticketId, tenantId, result);
     }
 
     @Test
-    void shouldResetExistingAnalysisBeforeRetrying() {
+    void shouldSkipDuplicateMessageForCompletedAnalysis() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
-        Ticket ticket = ticket(tenantId, ticketId);
-        TicketAiAnalysis analysis = new TicketAiAnalysis(ticket, "old-model");
-        ReflectionTestUtils.setField(analysis, "id", UUID.randomUUID());
-        analysis.complete(
-                TicketPriority.LOW,
-                TicketType.QUESTION,
-                null,
-                "Old summary",
-                "Old reason"
-        );
         TicketAiAnalysisResponse expected = response(ticketId, AiAnalysisStatus.COMPLETED);
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.of(ticket));
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.of(analysis));
-        when(teamRepository.findAllByTenantId(tenantId)).thenReturn(List.of());
-        when(aiProvider.analyzeTicket(any(), any(), any(), any())).thenReturn(new TicketAiResult(
-                TicketPriority.HIGH,
-                TicketType.PROBLEM,
-                null,
-                "New summary",
-                "New reason"
-        ));
-        when(mapper.toResponse(analysis)).thenReturn(expected);
+        when(persistenceService.prepare(ticketId, tenantId)).thenReturn(
+                TicketAiAnalysisPersistenceService.Preparation.skip(expected)
+        );
 
         TicketAiAnalysisResponse actual = service.analyze(ticketId, tenantId);
 
         assertSame(expected, actual);
-        verify(analysisRepository).save(analysis);
-        assertEquals(MODEL, analysis.getModelName());
-        assertEquals(AiAnalysisStatus.COMPLETED, analysis.getStatus());
-        assertEquals(TicketPriority.HIGH, analysis.getSuggestedPriority());
-        assertEquals(TicketType.PROBLEM, analysis.getSuggestedType());
-        assertEquals("New summary", analysis.getSummary());
-        assertEquals("New reason", analysis.getReason());
+        verifyNoInteractions(aiProvider);
+        verify(persistenceService, never()).complete(any(), any(), any());
     }
 
     @Test
-    void shouldPersistFailedStatusWhenProviderFails() {
+    void shouldPropagateTemporaryProviderFailureWithoutCompletingAnalysis() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = ticket(tenantId, ticketId);
-        TicketAiAnalysisResponse expected = response(ticketId, AiAnalysisStatus.FAILED);
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.of(ticket));
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.empty());
-        when(teamRepository.findAllByTenantId(tenantId)).thenReturn(List.of());
+        when(persistenceService.prepare(ticketId, tenantId)).thenReturn(
+                TicketAiAnalysisPersistenceService.Preparation.process(
+                        work(ticket, List.of())
+                )
+        );
         when(aiProvider.analyzeTicket(any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("Ollama unavailable"));
-        when(mapper.toResponse(any(TicketAiAnalysis.class))).thenReturn(expected);
 
-        TicketAiAnalysisResponse actual = service.analyze(ticketId, tenantId);
-
-        assertSame(expected, actual);
-        ArgumentCaptor<TicketAiAnalysis> captor = ArgumentCaptor.forClass(
-                TicketAiAnalysis.class
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> service.analyze(ticketId, tenantId)
         );
-        verify(analysisRepository).save(captor.capture());
-        TicketAiAnalysis analysis = captor.getValue();
-        assertEquals(AiAnalysisStatus.FAILED, analysis.getStatus());
-        assertNull(analysis.getSuggestedPriority());
-        assertNull(analysis.getSuggestedType());
-        assertNull(analysis.getSummary());
-        assertNull(analysis.getReason());
+
+        assertEquals("Ollama unavailable", exception.getMessage());
+        verify(persistenceService, never()).complete(any(), any(), any());
+        verify(persistenceService, never()).markFailed(any(), any());
     }
 
     @Test
@@ -196,7 +150,6 @@ class TicketAiServiceTest {
         UUID ticketId = UUID.randomUUID();
         UUID teamId = UUID.randomUUID();
         Ticket ticket = ticket(tenantId, ticketId);
-        Team team = team(ticket.getTenant(), teamId, "Platform Team");
         List<AiTeamOption> expectedTeamOptions = List.of(
                 new AiTeamOption(teamId, "Platform Team")
         );
@@ -204,35 +157,31 @@ class TicketAiServiceTest {
                 ticketId,
                 AiAnalysisStatus.COMPLETED
         );
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.of(ticket));
-        when(teamRepository.findAllByTenantId(tenantId)).thenReturn(List.of(team));
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.empty());
+        TicketAiResult result = new TicketAiResult(
+                TicketPriority.CRITICAL,
+                TicketType.INCIDENT,
+                teamId,
+                List.of("Inspect payment service logs"),
+                "Payments unavailable",
+                "Platform team owns the affected service"
+        );
+        when(persistenceService.prepare(ticketId, tenantId)).thenReturn(
+                TicketAiAnalysisPersistenceService.Preparation.process(
+                        work(ticket, expectedTeamOptions)
+                )
+        );
         when(aiProvider.analyzeTicket(
                 ticket.getTitle(),
                 ticket.getDescription(),
                 ticket.getService().getName(),
                 expectedTeamOptions
-        )).thenReturn(new TicketAiResult(
-                TicketPriority.CRITICAL,
-                TicketType.INCIDENT,
-                teamId,
-                "Payments unavailable",
-                "Platform team owns the affected service"
-        ));
-        when(mapper.toResponse(any(TicketAiAnalysis.class))).thenReturn(expected);
+        )).thenReturn(result);
+        when(persistenceService.complete(ticketId, tenantId, result))
+                .thenReturn(expected);
 
         TicketAiAnalysisResponse actual = service.analyze(ticketId, tenantId);
 
         assertSame(expected, actual);
-        ArgumentCaptor<TicketAiAnalysis> captor = ArgumentCaptor.forClass(
-                TicketAiAnalysis.class
-        );
-        verify(analysisRepository).save(captor.capture());
-        TicketAiAnalysis analysis = captor.getValue();
-        assertEquals(AiAnalysisStatus.COMPLETED, analysis.getStatus());
-        assertEquals(teamId, analysis.getSuggestedTeamId());
         verify(aiProvider).analyzeTicket(
                 ticket.getTitle(),
                 ticket.getDescription(),
@@ -248,52 +197,45 @@ class TicketAiServiceTest {
         UUID availableTeamId = UUID.randomUUID();
         UUID invalidTeamId = UUID.randomUUID();
         Ticket ticket = ticket(tenantId, ticketId);
-        Team team = team(ticket.getTenant(), availableTeamId, "Platform Team");
-        TicketAiAnalysisResponse expected = response(ticketId, AiAnalysisStatus.FAILED);
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.of(ticket));
-        when(teamRepository.findAllByTenantId(tenantId)).thenReturn(List.of(team));
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.empty());
+        List<AiTeamOption> teams = List.of(
+                new AiTeamOption(availableTeamId, "Platform Team")
+        );
+        when(persistenceService.prepare(ticketId, tenantId)).thenReturn(
+                TicketAiAnalysisPersistenceService.Preparation.process(
+                        work(ticket, teams)
+                )
+        );
         when(aiProvider.analyzeTicket(any(), any(), any(), any())).thenReturn(
                 new TicketAiResult(
                         TicketPriority.CRITICAL,
                         TicketType.INCIDENT,
                         invalidTeamId,
+                        List.of("Inspect payment service logs"),
                         "Payments unavailable",
                         "Invalid team suggestion"
                 )
         );
-        when(mapper.toResponse(any(TicketAiAnalysis.class))).thenReturn(expected);
 
-        TicketAiAnalysisResponse actual = service.analyze(ticketId, tenantId);
-
-        assertSame(expected, actual);
-        ArgumentCaptor<TicketAiAnalysis> captor = ArgumentCaptor.forClass(
-                TicketAiAnalysis.class
+        assertThrows(
+                com.opspilot.exception.AiProviderPermanentException.class,
+                () -> service.analyze(ticketId, tenantId)
         );
-        verify(analysisRepository).save(captor.capture());
-        TicketAiAnalysis analysis = captor.getValue();
-        assertEquals(AiAnalysisStatus.FAILED, analysis.getStatus());
-        assertNull(analysis.getSuggestedTeamId());
-        assertNull(analysis.getSuggestedPriority());
-        assertNull(analysis.getSuggestedType());
+        verify(persistenceService, never()).complete(any(), any(), any());
     }
 
     @Test
     void shouldRejectAnalysisForTicketOutsideTenant() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
-                .thenReturn(Optional.empty());
+        when(persistenceService.prepare(ticketId, tenantId))
+                .thenThrow(new TicketNotFoundException());
 
         assertThrows(
                 TicketNotFoundException.class,
                 () -> service.analyze(ticketId, tenantId)
         );
 
-        verify(analysisRepository, never()).save(any());
-        verifyNoInteractions(aiProvider, mapper);
+        verifyNoInteractions(aiProvider);
     }
 
     @Test
@@ -529,10 +471,16 @@ class TicketAiServiceTest {
         return ticket;
     }
 
-    private Team team(Tenant tenant, UUID teamId, String name) {
-        Team team = new Team(tenant, name, null);
-        ReflectionTestUtils.setField(team, "id", teamId);
-        return team;
+    private TicketAiAnalysisPersistenceService.Work work(
+            Ticket ticket,
+            List<AiTeamOption> teams
+    ) {
+        return new TicketAiAnalysisPersistenceService.Work(
+                ticket.getTitle(),
+                ticket.getDescription(),
+                ticket.getService().getName(),
+                teams
+        );
     }
 
     private TicketAiAnalysis completedAnalysis(
@@ -549,7 +497,8 @@ class TicketAiServiceTest {
                 TicketType.INCIDENT,
                 suggestedTeamId,
                 "Payments unavailable",
-                "Production outage"
+                "Production outage",
+                List.of("Inspect payment service logs")
         );
         return analysis;
     }
@@ -598,6 +547,7 @@ class TicketAiServiceTest {
         return new TicketAiAnalysisResponse(
                 UUID.randomUUID(),
                 ticketId,
+                null,
                 null,
                 null,
                 null,
