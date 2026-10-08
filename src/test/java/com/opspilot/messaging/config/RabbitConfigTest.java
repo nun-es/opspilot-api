@@ -44,6 +44,24 @@ class RabbitConfigTest {
         assertEquals(queue.getName(), binding.getDestination());
         assertEquals(exchange.getName(), binding.getExchange());
         assertEquals(RabbitConfig.TICKET_CREATED_ROUTING_KEY, binding.getRoutingKey());
+        assertTrue(queue.getArguments().isEmpty());
+    }
+
+    @Test
+    void shouldDeclareTicketAnalysisDeadLetterTopology() {
+        Queue dlq = config.ticketAiAnalysisDlq();
+        DirectExchange dlx = config.ticketAiDeadLetterExchange();
+        Binding binding = config.ticketAiAnalysisDeadLetterBinding(dlq, dlx);
+
+        assertEquals(RabbitConfig.TICKET_AI_ANALYSIS_DLQ, dlq.getName());
+        assertTrue(dlq.isDurable());
+        assertEquals(RabbitConfig.TICKET_AI_DEAD_LETTER_EXCHANGE, dlx.getName());
+        assertEquals(dlq.getName(), binding.getDestination());
+        assertEquals(dlx.getName(), binding.getExchange());
+        assertEquals(
+                RabbitConfig.TICKET_AI_DEAD_LETTER_ROUTING_KEY,
+                binding.getRoutingKey()
+        );
     }
 
     @Test
