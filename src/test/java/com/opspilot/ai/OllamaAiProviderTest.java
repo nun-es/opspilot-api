@@ -1,5 +1,6 @@
 package com.opspilot.ai;
 
+import com.opspilot.dto.ai.AiTeamOption;
 import com.opspilot.dto.ai.TicketAiResult;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
@@ -10,6 +11,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +43,7 @@ class OllamaAiProviderTest {
 
     @Test
     void shouldSendTicketContextAndDeserializeStructuredResult() {
+        UUID teamId = UUID.randomUUID();
         server.expect(requestTo("http://ollama:11434/api/generate"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
@@ -48,24 +53,28 @@ class OllamaAiProviderTest {
                 .andExpect(jsonPath("$.prompt").value(containsString("Payment unavailable")))
                 .andExpect(jsonPath("$.prompt").value(containsString("Customers receive error 500")))
                 .andExpect(jsonPath("$.prompt").value(containsString("Payments")))
+                .andExpect(jsonPath("$.prompt").value(containsString(teamId.toString())))
+                .andExpect(jsonPath("$.prompt").value(containsString("Platform Team")))
                 .andExpect(jsonPath("$.prompt").value(containsString("[LOW, MEDIUM, HIGH, CRITICAL]")))
                 .andExpect(jsonPath("$.prompt").value(containsString("[REQUEST, QUESTION, PROBLEM, INCIDENT]")))
                 .andRespond(withSuccess("""
                         {
                           "model": "qwen2.5:3b",
-                          "response": "{\\\"suggestedPriority\\\":\\\"CRITICAL\\\",\\\"suggestedType\\\":\\\"INCIDENT\\\",\\\"summary\\\":\\\"Payments unavailable\\\",\\\"reason\\\":\\\"Production outage\\\"}",
+                          "response": "{\\\"suggestedPriority\\\":\\\"CRITICAL\\\",\\\"suggestedType\\\":\\\"INCIDENT\\\",\\\"suggestedTeamId\\\":\\\"%s\\\",\\\"summary\\\":\\\"Payments unavailable\\\",\\\"reason\\\":\\\"Production outage\\\"}",
                           "done": true
                         }
-                        """, MediaType.APPLICATION_JSON));
+                        """.formatted(teamId), MediaType.APPLICATION_JSON));
 
         TicketAiResult result = provider.analyzeTicket(
                 "Payment unavailable",
                 "Customers receive error 500",
-                "Payments"
+                "Payments",
+                List.of(new AiTeamOption(teamId, "Platform Team"))
         );
 
         assertEquals(TicketPriority.CRITICAL, result.suggestedPriority());
         assertEquals(TicketType.INCIDENT, result.suggestedType());
+        assertEquals(teamId, result.suggestedTeamId());
         assertEquals("Payments unavailable", result.summary());
         assertEquals("Production outage", result.reason());
         server.verify();
@@ -83,7 +92,7 @@ class OllamaAiProviderTest {
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
-                () -> provider.analyzeTicket("Title", "Description", "Service")
+                () -> provider.analyzeTicket("Title", "Description", "Service", List.of())
         );
 
         assertEquals("Ollama returned an empty response", exception.getMessage());

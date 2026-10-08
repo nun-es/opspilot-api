@@ -5,6 +5,7 @@ import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.integration.PostgresIntegrationTest;
+import com.opspilot.model.Team;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.Ticket;
 import com.opspilot.model.TicketAiAnalysis;
@@ -32,6 +33,8 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
     @Autowired
     private UserRepository userRepository;
     @Autowired
+    private TeamRepository teamRepository;
+    @Autowired
     private EntityManager entityManager;
 
     @Test
@@ -41,6 +44,9 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
         );
         Tenant anotherTenant = tenantRepository.saveAndFlush(
                 new Tenant("Another tenant", "ticket-ai-repository-other")
+        );
+        Team suggestedTeam = teamRepository.saveAndFlush(
+                new Team(tenant, "Platform", "Payment platform support")
         );
         User requester = userRepository.saveAndFlush(new User(
                 tenant,
@@ -60,6 +66,7 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
         analysis.complete(
                 TicketPriority.CRITICAL,
                 TicketType.INCIDENT,
+                suggestedTeam.getId(),
                 "Payments unavailable",
                 "Production outage"
         );
@@ -76,6 +83,7 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
         assertEquals(AiAnalysisStatus.COMPLETED, reloaded.getStatus());
         assertEquals(TicketPriority.CRITICAL, reloaded.getSuggestedPriority());
         assertEquals(TicketType.INCIDENT, reloaded.getSuggestedType());
+        assertEquals(suggestedTeam.getId(), reloaded.getSuggestedTeamId());
         assertEquals("Payments unavailable", reloaded.getSummary());
         assertEquals("Production outage", reloaded.getReason());
         assertEquals("qwen2.5:3b", reloaded.getModelName());

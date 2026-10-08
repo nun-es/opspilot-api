@@ -1,6 +1,7 @@
 package com.opspilot.mapper;
 
 import com.opspilot.dto.response.TicketAiAnalysisResponse;
+import com.opspilot.enums.AiReviewStatus;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
@@ -27,6 +28,7 @@ class TicketAiAnalysisMapperTest {
     void shouldMapAnalysisAndTicketIdToResponse() {
         UUID analysisId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
         Instant createdAt = Instant.now().minusSeconds(10);
         Instant updatedAt = Instant.now();
         Tenant tenant = new Tenant("Tenant", "ticket-ai-mapper");
@@ -49,6 +51,7 @@ class TicketAiAnalysisMapperTest {
         analysis.complete(
                 TicketPriority.CRITICAL,
                 TicketType.INCIDENT,
+                teamId,
                 "Payments unavailable",
                 "Production outage"
         );
@@ -62,9 +65,11 @@ class TicketAiAnalysisMapperTest {
         assertEquals(ticketId, response.ticketId());
         assertEquals(TicketPriority.CRITICAL, response.suggestedPriority());
         assertEquals(TicketType.INCIDENT, response.suggestedType());
+        assertEquals(teamId, response.suggestedTeamId());
         assertEquals("Payments unavailable", response.summary());
         assertEquals("Production outage", response.reason());
         assertEquals(analysis.getStatus(), response.status());
+        assertEquals(AiReviewStatus.PENDING, response.reviewStatus());
         assertEquals("qwen2.5:3b", response.modelName());
         assertEquals(createdAt, response.createdAt());
         assertEquals(updatedAt, response.updatedAt());

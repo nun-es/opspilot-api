@@ -1,6 +1,7 @@
 package com.opspilot.model;
 
 import com.opspilot.enums.AiAnalysisStatus;
+import com.opspilot.enums.AiReviewStatus;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
@@ -47,15 +48,18 @@ class TicketAiAnalysisTest {
 
     @Test
     void shouldStartPendingAndCompleteWithAiSuggestions() {
+        UUID teamId = UUID.randomUUID();
         assertSame(ticket.getTenant(), analysis.getTenant());
         assertSame(ticket, analysis.getTicket());
         assertEquals(ticket.getId(), analysis.getTicketId());
         assertEquals("qwen2.5:3b", analysis.getModelName());
         assertEquals(AiAnalysisStatus.PENDING, analysis.getStatus());
+        assertEquals(AiReviewStatus.PENDING, analysis.getReviewStatus());
 
         analysis.complete(
                 TicketPriority.CRITICAL,
                 TicketType.INCIDENT,
+                teamId,
                 "Payments unavailable",
                 "Production outage"
         );
@@ -63,15 +67,18 @@ class TicketAiAnalysisTest {
         assertEquals(AiAnalysisStatus.COMPLETED, analysis.getStatus());
         assertEquals(TicketPriority.CRITICAL, analysis.getSuggestedPriority());
         assertEquals(TicketType.INCIDENT, analysis.getSuggestedType());
+        assertEquals(teamId, analysis.getSuggestedTeamId());
         assertEquals("Payments unavailable", analysis.getSummary());
         assertEquals("Production outage", analysis.getReason());
     }
 
     @Test
     void shouldClearPreviousResultWhenRetryingWithAnotherModel() {
+        UUID teamId = UUID.randomUUID();
         analysis.complete(
                 TicketPriority.CRITICAL,
                 TicketType.INCIDENT,
+                teamId,
                 "Old summary",
                 "Old reason"
         );
@@ -82,6 +89,7 @@ class TicketAiAnalysisTest {
         assertEquals("llama3.2:3b", analysis.getModelName());
         assertNull(analysis.getSuggestedPriority());
         assertNull(analysis.getSuggestedType());
+        assertNull(analysis.getSuggestedTeamId());
         assertNull(analysis.getSummary());
         assertNull(analysis.getReason());
     }
