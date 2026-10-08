@@ -301,6 +301,32 @@ public class TicketService {
         return ticketMapper.toResponse(ticket);
     }
 
+    @Transactional
+    public TicketResponse changeType(UUID ticketId, UUID tenantId, UUID userId, TicketType type) {
+        Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+
+        TicketType oldType = ticket.getType();
+
+        if (oldType == type) {
+            return ticketMapper.toResponse(ticket);
+        }
+
+        User actor = findUserByIdAndTenant(userId, tenantId);
+
+        ticket.changeType(type);
+
+        ticketHistoryService.record(
+                ticket,
+                actor,
+                "TYPE_CHANGED",
+                "type",
+                oldType.name(),
+                type.name()
+        );
+
+        return ticketMapper.toResponse(ticket);
+    }
+
     private Ticket findByIdAndTenant(UUID ticketId, UUID tenantId) {
         return ticketRepository.findByIdAndTenantId(ticketId, tenantId)
                 .orElseThrow(TicketNotFoundException::new);

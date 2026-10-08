@@ -1,6 +1,7 @@
 package com.opspilot.model;
 
 import com.opspilot.enums.AiAnalysisStatus;
+import com.opspilot.enums.AiReviewStatus;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
 import jakarta.persistence.*;
@@ -107,6 +108,13 @@ public class TicketAiAnalysis implements TenantScoped {
     @Column(name = "model_name", nullable = false, length = 100)
     private String modelName;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "review_status", nullable = false)
+    private AiReviewStatus reviewStatus = AiReviewStatus.PENDING;
+
+    @Column(name = "suggested_team_id")
+    private UUID suggestedTeamId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -127,11 +135,13 @@ public class TicketAiAnalysis implements TenantScoped {
     public void complete(
             TicketPriority suggestedPriority,
             TicketType suggestedType,
+            UUID suggestedTeamId,
             String summary,
             String reason
     ) {
         this.suggestedPriority = suggestedPriority;
         this.suggestedType = suggestedType;
+        this.suggestedTeamId = suggestedTeamId;
         this.summary = summary;
         this.reason = reason;
         this.status = AiAnalysisStatus.COMPLETED;
@@ -141,10 +151,19 @@ public class TicketAiAnalysis implements TenantScoped {
         this.status = AiAnalysisStatus.FAILED;
     }
 
+    public void accept() {
+        this.reviewStatus = AiReviewStatus.ACCEPTED;
+    }
+
+    public void reject() {
+        this.reviewStatus = AiReviewStatus.REJECTED;
+    }
+
     public void retry(String modelName) {
         this.modelName = modelName;
         this.suggestedPriority = null;
         this.suggestedType = null;
+        this.suggestedTeamId = null;
         this.summary = null;
         this.reason = null;
         this.status = AiAnalysisStatus.PENDING;
