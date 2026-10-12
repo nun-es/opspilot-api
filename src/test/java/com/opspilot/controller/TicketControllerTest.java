@@ -2,6 +2,7 @@ package com.opspilot.controller;
 
 import com.opspilot.config.SecurityConfig;
 import com.opspilot.dto.request.CreateTicketRequest;
+import com.opspilot.dto.request.ResolveTicketRequest;
 import com.opspilot.dto.request.TicketCommentRequest;
 import com.opspilot.dto.request.TicketAssigneeRequest;
 import com.opspilot.dto.request.TicketPriorityRequest;
@@ -14,6 +15,7 @@ import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
+import com.opspilot.exception.InvalidTicketStateException;
 import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketService;
@@ -90,6 +92,7 @@ class TicketControllerTest {
                 now.plusSeconds(1800),
                 null,
                 now.plusSeconds(14400),
+                null,
                 null,
                 null,
                 now,
@@ -272,22 +275,122 @@ class TicketControllerTest {
         UUID tenantId = UUID.randomUUID();
         UUID requesterId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
-        TicketStatusRequest request = new TicketStatusRequest(TicketStatus.RESOLVED);
+        TicketStatusRequest request = new TicketStatusRequest(TicketStatus.IN_PROGRESS);
         when(ticketService.changeStatus(
-                ticketId, tenantId, requesterId, TicketStatus.RESOLVED
+                ticketId, tenantId, requesterId, TicketStatus.IN_PROGRESS
         ))
-                .thenReturn(response(TicketStatus.RESOLVED, TicketPriority.HIGH, null, null));
+                .thenReturn(response(TicketStatus.IN_PROGRESS, TicketPriority.HIGH, null, null));
 
         mockMvc.perform(patch("/api/v1/tickets/{ticketId}/status", ticketId)
                         .with(authenticatedJwt(tenantId, requesterId, "AGENT"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("RESOLVED"));
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
 
         verify(ticketService).changeStatus(
-                ticketId, tenantId, requesterId, TicketStatus.RESOLVED
+                ticketId, tenantId, requesterId, TicketStatus.IN_PROGRESS
         );
+    }
+
+    @Test
+    void shouldResolveTicketWithDescription() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        String resolutionDescription = " Restarted the payment worker ";
+        ResolveTicketRequest request = new ResolveTicketRequest(resolutionDescription);
+        TicketResponse response = response(
+                TicketStatus.RESOLVED,
+                TicketPriority.HIGH,
+                null,
+                null
+        );
+        when(ticketService.resolveTicket(
+                ticketId, tenantId, requesterId, resolutionDescription
+        )).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/resolve", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.resolutionDescription")
+                        .value("Restarted the payment worker"));
+
+        verify(ticketService).resolveTicket(
+                ticketId, tenantId, requesterId, resolutionDescription
+        );
+    }
+
+    @Test
+    void shouldRejectBlankResolutionDescription() throws Exception {
+        mockMvc.perform(post(
+                        "/api/v1/tickets/{ticketId}/resolve",
+                        UUID.randomUUID()
+                )
+                        .with(authenticatedJwt(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                "AGENT"
+                        ))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "resolutionDescription": " "
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field")
+                        .value("resolutionDescription"));
+
+        verifyNoInteractions(ticketService);
+    }
+
+    @Test
+    void shouldRequireAuthenticationToResolveTicket() throws Exception {
+        mockMvc.perform(post(
+                        "/api/v1/tickets/{ticketId}/resolve",
+                        UUID.randomUUID()
+                )
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ResolveTicketRequest("Applied the fix")
+                        )))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(ticketService);
+    }
+
+    @Test
+    void shouldReturnConflictWhenTicketCannotBeResolved() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        String resolutionDescription = "Applied the permanent fix";
+        when(ticketService.resolveTicket(
+                ticketId,
+                tenantId,
+                requesterId,
+                resolutionDescription
+        )).thenThrow(new InvalidTicketStateException(
+                "Ticket cannot be resolved from its current status"
+        ));
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/resolve", ticketId)
+                        .with(authenticatedJwt(tenantId, requesterId, "AGENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ResolveTicketRequest(resolutionDescription)
+                        )))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Invalid ticket state"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Ticket cannot be resolved from its current status"
+                ))
+                .andExpect(jsonPath("$.code").value("INVALID_TICKET_STATE"));
     }
 
     @Test
@@ -501,6 +604,9 @@ class TicketControllerTest {
                 null,
                 now.plusSeconds(14400),
                 status == TicketStatus.RESOLVED ? now : null,
+                status == TicketStatus.RESOLVED || status == TicketStatus.CLOSED
+                        ? "Restarted the payment worker"
+                        : null,
                 status == TicketStatus.CLOSED ? now : null,
                 now,
                 now

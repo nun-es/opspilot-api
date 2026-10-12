@@ -4,8 +4,13 @@ import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
+import com.opspilot.exception.InvalidTicketStateException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
@@ -15,6 +20,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TicketTest {
@@ -86,10 +92,11 @@ class TicketTest {
         ticket.startProgress();
         assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
 
-        ticket.resolve();
+        ticket.resolve(" Applied the permanent fix ");
         Instant resolvedAt = ticket.getResolvedAt();
         assertEquals(TicketStatus.RESOLVED, ticket.getStatus());
         assertTrue(resolvedAt != null);
+        assertEquals("Applied the permanent fix", ticket.getResolutionDescription());
 
         ticket.close();
         Instant closedAt = ticket.getClosedAt();
@@ -99,6 +106,62 @@ class TicketTest {
         ticket.reopen();
         assertEquals(TicketStatus.OPEN, ticket.getStatus());
         assertNull(ticket.getResolvedAt());
+        assertNull(ticket.getResolutionDescription());
+        assertNull(ticket.getClosedAt());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", "\t"})
+    void shouldRejectBlankResolutionDescription(String resolutionDescription) {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ticket.resolve(resolutionDescription)
+        );
+
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertNull(ticket.getResolvedAt());
+        assertNull(ticket.getResolutionDescription());
+    }
+
+    @Test
+    void shouldOnlyCloseResolvedTicket() {
+        assertThrows(InvalidTicketStateException.class, ticket::close);
+
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertNull(ticket.getClosedAt());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = TicketStatus.class,
+            names = {"RESOLVED", "CLOSED", "CANCELLED"}
+    )
+    void shouldNotResolveTerminalTicket(TicketStatus terminalStatus) {
+        if (terminalStatus == TicketStatus.RESOLVED) {
+            ticket.resolve("First resolution");
+        } else if (terminalStatus == TicketStatus.CLOSED) {
+            ticket.resolve("First resolution");
+            ticket.close();
+        } else {
+            ticket.cancel();
+        }
+
+        assertThrows(
+                InvalidTicketStateException.class,
+                () -> ticket.resolve("Another resolution")
+        );
+    }
+
+    @Test
+    void shouldClearResolutionWhenTransitioningBackToActiveStatus() {
+        ticket.resolve("Applied the permanent fix");
+
+        ticket.startProgress();
+
+        assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
+        assertNull(ticket.getResolvedAt());
+        assertNull(ticket.getResolutionDescription());
         assertNull(ticket.getClosedAt());
     }
 

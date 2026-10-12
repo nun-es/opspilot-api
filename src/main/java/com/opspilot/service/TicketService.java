@@ -213,8 +213,15 @@ public class TicketService {
             UUID userId,
             TicketStatus status
     ) {
+        if (status == TicketStatus.RESOLVED) {
+            throw new InvalidTicketStateException(
+                    "Use the ticket resolution endpoint to resolve a ticket"
+            );
+        }
+
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
         TicketStatus oldStatus = ticket.getStatus();
+
         if (oldStatus == status) {
             return ticketMapper.toResponse(ticket);
         }
@@ -226,12 +233,64 @@ public class TicketService {
             case ASSIGNED -> ticket.markAssigned();
             case IN_PROGRESS -> ticket.startProgress();
             case WAITING_FOR_CUSTOMER -> ticket.waitForCustomer();
-            case RESOLVED -> ticket.resolve();
+            case RESOLVED -> throw new InvalidTicketStateException(
+                    "Ticket resolution requires a description"
+            );
             case CLOSED -> ticket.close();
             case CANCELLED -> ticket.cancel();
         }
 
-        ticketHistoryService.record(ticket, user, "STATUS_CHANGED", "status", oldStatus.name(), status.name());
+        ticketHistoryService.record(
+                ticket,
+                user,
+                "STATUS_CHANGED",
+                "status",
+                oldStatus.name(),
+                status.name()
+        );
+
+        return ticketMapper.toResponse(ticket);
+    }
+
+    @Transactional
+    public TicketResponse resolveTicket(
+            UUID ticketId,
+            UUID tenantId,
+            UUID userId,
+            String resolutionDescription
+    ) {
+        Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        User actor = findUserByIdAndTenant(userId, tenantId);
+
+        TicketStatus oldStatus = ticket.getStatus();
+
+        if (oldStatus == TicketStatus.RESOLVED ||
+                oldStatus == TicketStatus.CLOSED ||
+                oldStatus == TicketStatus.CANCELLED) {
+            throw new InvalidTicketStateException(
+                    "Ticket cannot be resolved from its current status"
+            );
+        }
+
+        ticket.resolve(resolutionDescription);
+
+        ticketHistoryService.record(
+                ticket,
+                actor,
+                "STATUS_CHANGED",
+                "status",
+                oldStatus.name(),
+                TicketStatus.RESOLVED.name()
+        );
+
+        ticketHistoryService.record(
+                ticket,
+                actor,
+                "TICKET_RESOLVED",
+                "resolutionDescription",
+                null,
+                ticket.getResolutionDescription()
+        );
 
         return ticketMapper.toResponse(ticket);
     }

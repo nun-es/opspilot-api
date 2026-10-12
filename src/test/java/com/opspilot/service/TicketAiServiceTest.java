@@ -527,6 +527,7 @@ class TicketAiServiceTest {
                 null,
                 null,
                 null,
+                null,
                 now,
                 now
         );

@@ -84,9 +84,11 @@ class TicketRepositoryTest extends PostgresIntegrationTest {
         ticket.assignTo(team);
         ticket.applySla(slaPolicy);
         ticket.markFirstResponse();
+        ticket.resolve("Restarted the payment worker");
         Instant firstResponseDueAt = ticket.getFirstResponseDueAt();
         Instant firstResponseAt = ticket.getFirstResponseAt();
         Instant resolutionDueAt = ticket.getResolutionDueAt();
+        Instant resolvedAt = ticket.getResolvedAt();
 
         Ticket saved = ticketRepository.saveAndFlush(ticket);
         entityManager.clear();
@@ -98,10 +100,12 @@ class TicketRepositoryTest extends PostgresIntegrationTest {
         assertEquals(managedService.getId(), reloaded.getService().getId());
         assertEquals(team.getId(), reloaded.getAssignedTeam().getId());
         assertEquals(slaPolicy.getId(), reloaded.getSlaPolicy().getId());
-        assertEquals(TicketStatus.OPEN, reloaded.getStatus());
+        assertEquals(TicketStatus.RESOLVED, reloaded.getStatus());
+        assertEquals("Restarted the payment worker", reloaded.getResolutionDescription());
         assertStoredInstant(firstResponseDueAt, reloaded.getFirstResponseDueAt());
         assertStoredInstant(firstResponseAt, reloaded.getFirstResponseAt());
         assertStoredInstant(resolutionDueAt, reloaded.getResolutionDueAt());
+        assertStoredInstant(resolvedAt, reloaded.getResolvedAt());
         assertNotNull(reloaded.getCreatedAt());
         assertNotNull(reloaded.getUpdatedAt());
         assertEquals(1, ticketRepository.findAllByTenantId(tenant.getId()).size());

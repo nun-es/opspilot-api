@@ -3,6 +3,7 @@ package com.opspilot.model;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
+import com.opspilot.exception.InvalidTicketStateException;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -197,6 +198,9 @@ public class Ticket implements TenantScoped {
     @Column(name = "resolved_at")
     private Instant resolvedAt;
 
+    @Column(name = "resolution_description", columnDefinition = "TEXT")
+    private String resolutionDescription;
+
     @Column(name = "closed_at")
     private Instant closedAt;
 
@@ -304,19 +308,36 @@ public class Ticket implements TenantScoped {
         transitionTo(TicketStatus.WAITING_FOR_CUSTOMER);
     }
 
-    public void resolve() {
-        if (status != TicketStatus.RESOLVED) {
-            resolvedAt = Instant.now();
+    public void resolve(String resolutionDescription) {
+        if (status == TicketStatus.RESOLVED ||
+                status == TicketStatus.CLOSED ||
+                status == TicketStatus.CANCELLED) {
+            throw new InvalidTicketStateException(
+                    "Ticket cannot be resolved from its current status"
+            );
         }
-        closedAt = null;
-        status = TicketStatus.RESOLVED;
+
+        if (resolutionDescription == null || resolutionDescription.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Resolution description cannot be empty"
+            );
+        }
+
+        this.resolutionDescription = resolutionDescription.trim();
+        this.resolvedAt = Instant.now();
+        this.closedAt = null;
+        this.status = TicketStatus.RESOLVED;
         touch();
     }
 
     public void close() {
-        if (status != TicketStatus.CLOSED) {
-            closedAt = Instant.now();
+        if (status != TicketStatus.RESOLVED) {
+            throw new InvalidTicketStateException(
+                    "Only resolved tickets can be closed"
+            );
         }
+
+        closedAt = Instant.now();
         status = TicketStatus.CLOSED;
         touch();
     }
@@ -329,6 +350,7 @@ public class Ticket implements TenantScoped {
         status = TicketStatus.OPEN;
         resolvedAt = null;
         closedAt = null;
+        resolutionDescription = null;
         touch();
     }
 
@@ -343,6 +365,7 @@ public class Ticket implements TenantScoped {
         status = newStatus;
         resolvedAt = null;
         closedAt = null;
+        resolutionDescription = null;
         touch();
     }
 

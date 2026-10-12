@@ -3,6 +3,7 @@ package com.opspilot.exception.handler;
 import com.opspilot.exception.EmailAlreadyInUseException;
 import com.opspilot.exception.InvalidSlaPolicyException;
 import com.opspilot.exception.InvalidInvitationException;
+import com.opspilot.exception.InvalidTicketStateException;
 import com.opspilot.exception.ManagedServiceAlreadyExistsException;
 import com.opspilot.exception.ManagedServiceNotFoundException;
 import com.opspilot.exception.OrganizationAlreadyExistsException;
@@ -262,6 +263,18 @@ public class GlobalExceptionHandler {
                 "Invalid invitation",
                 exception.getMessage(),
                 "INVALID_INVITATION"
+        );
+    }
+
+    @ExceptionHandler(InvalidTicketStateException.class)
+    public ProblemDetail handleInvalidTicketState(
+            InvalidTicketStateException exception
+    ) {
+        return buildProblem(
+                HttpStatus.CONFLICT,
+                "Invalid ticket state",
+                exception.getMessage(),
+                "INVALID_TICKET_STATE"
         );
     }
 

@@ -8,6 +8,7 @@ import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.exception.ManagedServiceNotFoundException;
+import com.opspilot.exception.InvalidTicketStateException;
 import com.opspilot.exception.SlaPolicyNotFoundException;
 import com.opspilot.exception.TeamNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
@@ -28,6 +29,8 @@ import com.opspilot.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -122,6 +125,7 @@ class TicketServiceTest {
                 Instant.now(),
                 null,
                 Instant.now(),
+                null,
                 null,
                 null,
                 Instant.now(),
@@ -472,7 +476,7 @@ class TicketServiceTest {
     }
 
     @Test
-    void shouldMapEveryStatusToExplicitDomainAction() {
+    void shouldMapNonResolutionStatusesToExplicitDomainActions() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
@@ -487,7 +491,6 @@ class TicketServiceTest {
                 TicketStatus.OPEN,
                 TicketStatus.ASSIGNED,
                 TicketStatus.IN_PROGRESS,
-                TicketStatus.WAITING_FOR_CUSTOMER,
                 TicketStatus.RESOLVED,
                 TicketStatus.CLOSED
         );
@@ -496,7 +499,6 @@ class TicketServiceTest {
         ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.ASSIGNED);
         ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.IN_PROGRESS);
         ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.WAITING_FOR_CUSTOMER);
-        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.RESOLVED);
         ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.CLOSED);
         ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.CANCELLED);
 
@@ -504,7 +506,6 @@ class TicketServiceTest {
         verify(ticket).markAssigned();
         verify(ticket).startProgress();
         verify(ticket).waitForCustomer();
-        verify(ticket).resolve();
         verify(ticket).close();
         verify(ticket).cancel();
         verify(ticketHistoryService).record(
@@ -513,6 +514,95 @@ class TicketServiceTest {
         verify(ticketHistoryService).record(
                 ticket, actor, "STATUS_CHANGED", "status", "RESOLVED", "CLOSED"
         );
+    }
+
+    @Test
+    void shouldRequireDedicatedEndpointToResolveTicket() {
+        assertThrows(InvalidTicketStateException.class, () ->
+                ticketService.changeStatus(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        TicketStatus.RESOLVED
+                ));
+
+        verifyNoInteractions(
+                ticketRepository,
+                userRepository,
+                ticketHistoryService,
+                ticketMapper
+        );
+    }
+
+    @Test
+    void shouldResolveActiveTicketAndRecordDescriptionInHistory() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        User actor = mock(User.class);
+        TicketResponse expected = response();
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
+        when(ticket.getStatus()).thenReturn(TicketStatus.IN_PROGRESS);
+        when(ticket.getResolutionDescription()).thenReturn("Applied the permanent fix");
+        when(ticketMapper.toResponse(ticket)).thenReturn(expected);
+
+        TicketResponse actual = ticketService.resolveTicket(
+                ticketId,
+                tenantId,
+                actorId,
+                " Applied the permanent fix "
+        );
+
+        assertSame(expected, actual);
+        verify(ticket).resolve(" Applied the permanent fix ");
+        verify(ticketHistoryService).record(
+                ticket,
+                actor,
+                "STATUS_CHANGED",
+                "status",
+                "IN_PROGRESS",
+                "RESOLVED"
+        );
+        verify(ticketHistoryService).record(
+                ticket,
+                actor,
+                "TICKET_RESOLVED",
+                "resolutionDescription",
+                null,
+                "Applied the permanent fix"
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = TicketStatus.class,
+            names = {"RESOLVED", "CLOSED", "CANCELLED"}
+    )
+    void shouldRejectResolutionFromTerminalStatus(TicketStatus status) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(mock(User.class)));
+        when(ticket.getStatus()).thenReturn(status);
+
+        assertThrows(InvalidTicketStateException.class, () ->
+                ticketService.resolveTicket(
+                        ticketId,
+                        tenantId,
+                        actorId,
+                        "Applied the permanent fix"
+                ));
+
+        verify(ticket, never()).resolve(any());
+        verifyNoInteractions(ticketHistoryService, ticketMapper);
     }
 
     @Test
@@ -613,6 +703,7 @@ class TicketServiceTest {
                 now,
                 null,
                 now,
+                null,
                 null,
                 null,
                 now,

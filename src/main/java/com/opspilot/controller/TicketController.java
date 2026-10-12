@@ -204,13 +204,42 @@ public class TicketController {
         ));
     }
 
+    @PostMapping("/{ticketId}/resolve")
+    @Operation(
+            summary = "Resolve ticket",
+            description = "Marks an active ticket as resolved and records the resolution description."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Ticket resolved"),
+            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
+            @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized"),
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound"),
+            @ApiResponse(responseCode = "409", ref = "#/components/responses/Conflict")
+    })
+    public ResponseEntity<TicketResponse> resolveTicket(
+            @Parameter(description = "Ticket identifier") @PathVariable UUID ticketId,
+            @Valid @RequestBody ResolveTicketRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ResponseEntity.ok(ticketService.resolveTicket(
+                ticketId,
+                CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
+                request.resolutionDescription()
+        ));
+    }
+
     @PatchMapping("/{ticketId}/status")
-    @Operation(summary = "Change ticket status")
+    @Operation(
+            summary = "Change ticket status",
+            description = "Changes the ticket status. Use the resolve endpoint when the target status is RESOLVED."
+    )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Ticket status updated"),
             @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
             @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized"),
-            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound"),
+            @ApiResponse(responseCode = "409", ref = "#/components/responses/Conflict")
     })
     public ResponseEntity<TicketResponse> changeStatus(
             @Parameter(description = "Ticket identifier") @PathVariable UUID ticketId,
