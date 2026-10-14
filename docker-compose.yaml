@@ -1,7 +1,7 @@
 services:
 
   postgres:
-    image: postgres:17
+    image: pgvector/pgvector:pg17
     container_name: opspilot-postgres
     restart: unless-stopped
 
@@ -70,9 +70,11 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
 
     entrypoint: [ "/bin/sh", "-c" ]
-    command: [ "ollama pull \"$${OLLAMA_MODEL}\"" ]
+    command:
+      - 'ollama pull "$${OLLAMA_MODEL}" && ollama pull "$${OLLAMA_EMBEDDING_MODEL}"'
 
   app:
     build:
@@ -107,6 +109,7 @@ services:
 
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL}
       OLLAMA_MODEL: ${OLLAMA_MODEL}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL}
 
       MAIL_USERNAME: ${MAIL_USERNAME}
       MAIL_PASSWORD: ${MAIL_PASSWORD}
