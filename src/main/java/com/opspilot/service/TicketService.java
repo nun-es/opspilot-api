@@ -9,6 +9,7 @@ import com.opspilot.enums.TicketType;
 import com.opspilot.exception.*;
 import com.opspilot.mapper.TicketMapper;
 import com.opspilot.messaging.event.TicketCreatedEvent;
+import com.opspilot.messaging.event.TicketResolvedEvent;
 import com.opspilot.model.*;
 import com.opspilot.repository.*;
 import org.springframework.context.ApplicationEventPublisher;
@@ -171,6 +172,15 @@ public class TicketService {
             );
         }
 
+        if ((ticket.getStatus() == TicketStatus.RESOLVED
+                || ticket.getStatus() == TicketStatus.CLOSED)
+                && (!oldTitle.equals(request.title())
+                || !oldDescription.equals(request.description()))) {
+            applicationEventPublisher.publishEvent(
+                    new TicketResolvedEvent(tenantId, ticketId)
+            );
+        }
+
         return ticketMapper.toResponse(ticket);
     }
 
@@ -290,6 +300,13 @@ public class TicketService {
                 "resolutionDescription",
                 null,
                 ticket.getResolutionDescription()
+        );
+
+        applicationEventPublisher.publishEvent(
+                new TicketResolvedEvent(
+                        ticket.getTenant().getId(),
+                        ticketId
+                )
         );
 
         return ticketMapper.toResponse(ticket);

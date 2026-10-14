@@ -368,6 +368,28 @@ class TicketServiceTest {
     }
 
     @Test
+    void shouldReindexResolvedTicketWhenIndexedContentChanges() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = mock(Ticket.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(mock(User.class)));
+        when(ticket.getTitle()).thenReturn("Original");
+        when(ticket.getDescription()).thenReturn("Original description");
+        when(ticket.getType()).thenReturn(TicketType.INCIDENT);
+        when(ticket.getStatus()).thenReturn(TicketStatus.RESOLVED);
+
+        ticketService.updateTicket(ticketId, tenantId, actorId,
+                new UpdateTicketRequest("Updated", "Original description", TicketType.INCIDENT));
+
+        verify(applicationEventPublisher).publishEvent(
+                new com.opspilot.messaging.event.TicketResolvedEvent(tenantId, ticketId));
+    }
+
+    @Test
     void shouldNotRecordHistoryForUnchangedTicketDetails() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
@@ -547,6 +569,9 @@ class TicketServiceTest {
         when(userRepository.findByIdAndTenantId(actorId, tenantId))
                 .thenReturn(Optional.of(actor));
         when(ticket.getStatus()).thenReturn(TicketStatus.IN_PROGRESS);
+        Tenant tenant = mock(Tenant.class);
+        when(tenant.getId()).thenReturn(tenantId);
+        when(ticket.getTenant()).thenReturn(tenant);
         when(ticket.getResolutionDescription()).thenReturn("Applied the permanent fix");
         when(ticketMapper.toResponse(ticket)).thenReturn(expected);
 
@@ -559,6 +584,9 @@ class TicketServiceTest {
 
         assertSame(expected, actual);
         verify(ticket).resolve(" Applied the permanent fix ");
+        verify(applicationEventPublisher).publishEvent(
+                new com.opspilot.messaging.event.TicketResolvedEvent(tenantId, ticketId)
+        );
         verify(ticketHistoryService).record(
                 ticket,
                 actor,

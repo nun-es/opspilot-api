@@ -1,8 +1,12 @@
 package com.opspilot.messaging.config;
 
 import com.opspilot.messaging.event.TicketCreatedEvent;
+import com.opspilot.messaging.event.TicketResolvedEvent;
 import com.opspilot.messaging.event.UserInvitationEvent;
+import com.opspilot.messaging.consumer.TicketCreatedConsumer;
+import com.opspilot.messaging.consumer.TicketResolvedConsumer;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Message;
@@ -45,6 +49,46 @@ class RabbitConfigTest {
         assertEquals(exchange.getName(), binding.getExchange());
         assertEquals(RabbitConfig.TICKET_CREATED_ROUTING_KEY, binding.getRoutingKey());
         assertTrue(queue.getArguments().isEmpty());
+    }
+
+    @Test
+    void shouldBindResolvedEventQueueAndSerializeEvent() {
+        Queue queue = config.ticketEmbeddingQueue();
+        DirectExchange exchange = config.opspilotExchange();
+        Binding binding = config.ticketEmbeddingBinding(queue, exchange);
+        assertTrue(queue.isDurable());
+        assertTrue(queue.getArguments().isEmpty());
+        assertEquals(RabbitConfig.TICKET_EMBEDDING_QUEUE, binding.getDestination());
+        assertEquals(RabbitConfig.OPSPILOT_EXCHANGE, binding.getExchange());
+        assertEquals(RabbitConfig.TICKET_RESOLVED_ROUTING_KEY, binding.getRoutingKey());
+        TicketResolvedEvent event = new TicketResolvedEvent(UUID.randomUUID(), UUID.randomUUID());
+        Message message = config.messageConverter().toMessage(event, new MessageProperties());
+        assertEquals(event, config.messageConverter().fromMessage(message));
+    }
+
+    @Test
+    void shouldDeclareDurableEmbeddingDeadLetterTopologyAndIsolateListenerFactory() throws Exception {
+        Queue dlq = config.ticketEmbeddingDlq();
+        DirectExchange dlx = config.ticketEmbeddingDeadLetterExchange();
+        Binding binding = config.ticketEmbeddingDeadLetterBinding(dlq, dlx);
+
+        assertEquals(RabbitConfig.TICKET_EMBEDDING_DLQ, dlq.getName());
+        assertTrue(dlq.isDurable());
+        assertTrue(dlq.getArguments().isEmpty());
+        assertEquals(RabbitConfig.TICKET_EMBEDDING_DLX, dlx.getName());
+        assertTrue(dlx.isDurable());
+        assertEquals(dlq.getName(), binding.getDestination());
+        assertEquals(dlx.getName(), binding.getExchange());
+        assertEquals(RabbitConfig.TICKET_EMBEDDING_FAILED_ROUTING_KEY, binding.getRoutingKey());
+
+        RabbitListener resolved = TicketResolvedConsumer.class
+                .getMethod("consume", TicketResolvedEvent.class)
+                .getAnnotation(RabbitListener.class);
+        RabbitListener created = TicketCreatedConsumer.class
+                .getMethod("consume", TicketCreatedEvent.class, Message.class)
+                .getAnnotation(RabbitListener.class);
+        assertEquals("ticketEmbeddingListenerContainerFactory", resolved.containerFactory());
+        assertEquals("ticketAiListenerContainerFactory", created.containerFactory());
     }
 
     @Test

@@ -1,26 +1,30 @@
 package com.opspilot.messaging.config;
 
 import com.opspilot.exception.AiProviderPermanentException;
+import com.opspilot.exception.AiProviderTransientException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.messaging.recovery.TicketAiDeadLetterRecoverer;
+import java.time.Duration;
 import org.aopalliance.intercept.MethodInterceptor;
-import org.springframework.amqp.core.Binding;
-import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.DirectExchange;
-import org.springframework.amqp.core.MessageDeliveryMode;
-import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
+import org.springframework.amqp.rabbit.retry.RepublishMessageRecovererWithConfirms;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory.ConfirmType;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.amqp.autoconfigure.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessException;
 
 
 @Configuration
@@ -29,6 +33,18 @@ public class RabbitConfig {
     public static final String USER_INVITATION_QUEUE = "user.invitation.email";
 
     public static final String TICKET_AI_ANALYSIS_QUEUE = "ticket.ai.analysis";
+
+    public static final String TICKET_EMBEDDING_QUEUE =
+            "ticket.solution.embedding";
+
+    public static final String TICKET_EMBEDDING_DLQ =
+            "ticket.solution.embedding.dlq";
+
+    public static final String TICKET_EMBEDDING_DLX =
+            "ticket.solution.embedding.dlx";
+
+    public static final String TICKET_EMBEDDING_FAILED_ROUTING_KEY =
+            "ticket.solution.embedding.failed";
 
     public static final String TICKET_AI_ANALYSIS_DLQ = "ticket.ai.analysis.dlq";
 
@@ -42,6 +58,9 @@ public class RabbitConfig {
 
     public static final String USER_INVITED_ROUTING_KEY = "user.invited";
 
+    public static final String TICKET_RESOLVED_ROUTING_KEY =
+            "ticket.resolved";
+
     public static final String TICKET_CREATED_ROUTING_KEY = "ticket.created";
 
     @Bean
@@ -51,9 +70,32 @@ public class RabbitConfig {
 
     @Bean
     public Queue ticketAiAnalysisQueue() {
-        // Keep this declaration argument-free for compatibility with an already
-        // existing queue. Exhausted messages are safely republished to the DLX.
         return new Queue(TICKET_AI_ANALYSIS_QUEUE, true);
+    }
+
+    @Bean
+    public Queue ticketEmbeddingQueue() {
+        // Keep the existing arguments: persistent brokers may already have this queue.
+        return new Queue(TICKET_EMBEDDING_QUEUE, true);
+    }
+
+    @Bean
+    public Queue ticketEmbeddingDlq() {
+        return new Queue(TICKET_EMBEDDING_DLQ, true);
+    }
+
+    @Bean
+    public DirectExchange ticketEmbeddingDeadLetterExchange() {
+        return new DirectExchange(TICKET_EMBEDDING_DLX);
+    }
+
+    @Bean
+    public Binding ticketEmbeddingDeadLetterBinding(
+            @Qualifier("ticketEmbeddingDlq") Queue dlq,
+            @Qualifier("ticketEmbeddingDeadLetterExchange") DirectExchange dlx
+    ) {
+        return BindingBuilder.bind(dlq).to(dlx)
+                .with(TICKET_EMBEDDING_FAILED_ROUTING_KEY);
     }
 
     @Bean
@@ -94,6 +136,17 @@ public class RabbitConfig {
     }
 
     @Bean
+    public Binding ticketEmbeddingBinding(
+            @Qualifier("ticketEmbeddingQueue") Queue queue,
+            @Qualifier("opspilotExchange") DirectExchange exchange
+    ) {
+        return BindingBuilder
+                .bind(queue)
+                .to(exchange)
+                .with(TICKET_RESOLVED_ROUTING_KEY);
+    }
+
+    @Bean
     public Binding ticketAiAnalysisDeadLetterBinding(
             @Qualifier("ticketAiAnalysisDlq") Queue dlq,
             @Qualifier("ticketAiDeadLetterExchange") DirectExchange dlx
@@ -120,6 +173,61 @@ public class RabbitConfig {
         recoverer.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         recoverer.includeStackTrace(false);
         return recoverer;
+    }
+
+    @Bean("ticketEmbeddingDlqRepublishRecoverer")
+    public MessageRecoverer ticketEmbeddingDlqRepublishRecoverer(
+            ConnectionFactory connectionFactory
+    ) {
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMandatory(true);
+        RepublishMessageRecovererWithConfirms recoverer =
+                new RepublishMessageRecovererWithConfirms(
+                        template, TICKET_EMBEDDING_DLX,
+                        TICKET_EMBEDDING_FAILED_ROUTING_KEY, ConfirmType.CORRELATED);
+        recoverer.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        recoverer.includeStackTrace(false);
+        return recoverer;
+    }
+
+    @Bean("ticketEmbeddingRetryInterceptor")
+    public MethodInterceptor ticketEmbeddingRetryInterceptor(
+            @Qualifier("ticketEmbeddingDlqRepublishRecoverer") MessageRecoverer recoverer,
+            @Value("${app.embedding.retry.max-attempts:3}") int maxAttempts,
+            @Value("${app.embedding.retry.initial-interval:1s}") Duration initialInterval,
+            @Value("${app.embedding.retry.multiplier:2.0}") double multiplier,
+            @Value("${app.embedding.retry.max-interval:5s}") Duration maxInterval
+    ) {
+        if (maxAttempts < 1) {
+            throw new IllegalArgumentException("Embedding max attempts must be positive");
+        }
+        return RetryInterceptorBuilder.stateless()
+                .maxRetries(maxAttempts - 1)
+                .backOffOptions(initialInterval.toMillis(), multiplier,
+                        maxInterval.toMillis())
+                .configureRetryPolicy(policy -> policy.includes(
+                        AiProviderTransientException.class,
+                        TransientDataAccessException.class,
+                        RecoverableDataAccessException.class,
+                        DataAccessResourceFailureException.class
+                ))
+                .recoverer(recoverer)
+                .build();
+    }
+
+    @Bean("ticketEmbeddingListenerContainerFactory")
+    public SimpleRabbitListenerContainerFactory ticketEmbeddingListenerContainerFactory(
+            SimpleRabbitListenerContainerFactoryConfigurer configurer,
+            ConnectionFactory connectionFactory,
+            @Qualifier("ticketEmbeddingRetryInterceptor") MethodInterceptor retryInterceptor
+    ) {
+        SimpleRabbitListenerContainerFactory factory =
+                new SimpleRabbitListenerContainerFactory();
+        configurer.configure(factory, connectionFactory);
+        factory.setAdviceChain(retryInterceptor);
+        // A failed DLQ publish must not acknowledge and discard the source message.
+        factory.setDefaultRequeueRejected(true);
+        return factory;
     }
 
     @Bean("ticketAiRetryInterceptor")
