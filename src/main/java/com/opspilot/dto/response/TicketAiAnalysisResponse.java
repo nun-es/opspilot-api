@@ -22,6 +22,7 @@ public record TicketAiAnalysisResponse(
         AiReviewStatus reviewStatus,
         String modelName,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        List<UUID> referencedTicketIds
 ) {
 }

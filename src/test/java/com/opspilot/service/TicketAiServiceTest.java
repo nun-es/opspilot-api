@@ -2,6 +2,8 @@ package com.opspilot.service;
 
 import com.opspilot.ai.AiProvider;
 import com.opspilot.dto.ai.AiTeamOption;
+import com.opspilot.dto.ai.SimilarTicketContext;
+import com.opspilot.repository.SimilarTicketProjection;
 import com.opspilot.dto.ai.TicketAiResult;
 import com.opspilot.dto.response.TicketAiAnalysisResponse;
 import com.opspilot.dto.response.TicketResponse;
@@ -56,6 +58,8 @@ class TicketAiServiceTest {
     private TicketService ticketService;
     @Mock
     private TicketAiAnalysisPersistenceService persistenceService;
+    @Mock
+    private TicketSimilarityService ticketSimilarityService;
 
     private TicketAiService service;
 
@@ -66,7 +70,8 @@ class TicketAiServiceTest {
                 mapper,
                 aiProvider,
                 ticketService,
-                persistenceService
+                persistenceService,
+                ticketSimilarityService
         );
     }
 
@@ -94,15 +99,45 @@ class TicketAiServiceTest {
                 TicketAiAnalysisPersistenceService.Preparation.process(work)
         );
         when(aiProvider.analyzeTicket(
-                ticket.getTitle(), ticket.getDescription(), ticket.getService().getName(), List.of()
+                ticket.getTitle(), ticket.getDescription(), ticket.getService().getName(), List.of(), List.of()
         )).thenReturn(result);
-        when(persistenceService.complete(ticketId, tenantId, result))
+        when(persistenceService.complete(ticketId, tenantId, result, List.of()))
                 .thenReturn(expected);
 
         TicketAiAnalysisResponse actual = service.analyze(ticketId, tenantId);
 
         assertSame(expected, actual);
-        verify(persistenceService).complete(ticketId, tenantId, result);
+        verify(persistenceService).complete(ticketId, tenantId, result, List.of());
+    }
+
+    @Test
+    void shouldPassRetrievedResolutionToAiAndPersistItsTicketId() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        Ticket ticket = ticket(tenantId, ticketId);
+        SimilarTicketProjection match = org.mockito.Mockito.mock(SimilarTicketProjection.class);
+        when(match.getTicketId()).thenReturn(sourceId);
+        when(match.getTitle()).thenReturn("Similar failure");
+        when(match.getDescription()).thenReturn("HTTP 500");
+        when(match.getResolutionDescription()).thenReturn("Restarted worker");
+        when(match.getSimilarity()).thenReturn(0.91);
+        when(ticketSimilarityService.findSimilarTickets(tenantId, ticket.getTitle(), ticket.getDescription()))
+                .thenReturn(List.of(match));
+        when(persistenceService.prepare(ticketId, tenantId)).thenReturn(
+                TicketAiAnalysisPersistenceService.Preparation.process(work(ticket, List.of())));
+        TicketAiResult result = new TicketAiResult(TicketPriority.HIGH, TicketType.INCIDENT,
+                null, List.of("Inspect logs"), "Summary", "Reason");
+        SimilarTicketContext context = new SimilarTicketContext(sourceId, "Similar failure",
+                "HTTP 500", "Restarted worker", 0.91);
+        when(aiProvider.analyzeTicket(ticket.getTitle(), ticket.getDescription(),
+                ticket.getService().getName(), List.of(), List.of(context))).thenReturn(result);
+        TicketAiAnalysisResponse expected = response(ticketId, AiAnalysisStatus.COMPLETED);
+        when(persistenceService.complete(ticketId, tenantId, result, List.of(sourceId)))
+                .thenReturn(expected);
+
+        assertSame(expected, service.analyze(ticketId, tenantId));
+        verify(persistenceService).complete(ticketId, tenantId, result, List.of(sourceId));
     }
 
     @Test
@@ -118,7 +153,7 @@ class TicketAiServiceTest {
 
         assertSame(expected, actual);
         verifyNoInteractions(aiProvider);
-        verify(persistenceService, never()).complete(any(), any(), any());
+        verify(persistenceService, never()).complete(any(), any(), any(), any());
     }
 
     @Test
@@ -131,7 +166,7 @@ class TicketAiServiceTest {
                         work(ticket, List.of())
                 )
         );
-        when(aiProvider.analyzeTicket(any(), any(), any(), any()))
+        when(aiProvider.analyzeTicket(any(), any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("Ollama unavailable"));
 
         IllegalStateException exception = assertThrows(
@@ -140,7 +175,7 @@ class TicketAiServiceTest {
         );
 
         assertEquals("Ollama unavailable", exception.getMessage());
-        verify(persistenceService, never()).complete(any(), any(), any());
+        verify(persistenceService, never()).complete(any(), any(), any(), any());
         verify(persistenceService, never()).markFailed(any(), any());
     }
 
@@ -174,9 +209,9 @@ class TicketAiServiceTest {
                 ticket.getTitle(),
                 ticket.getDescription(),
                 ticket.getService().getName(),
-                expectedTeamOptions
+                expectedTeamOptions, List.of()
         )).thenReturn(result);
-        when(persistenceService.complete(ticketId, tenantId, result))
+        when(persistenceService.complete(ticketId, tenantId, result, List.of()))
                 .thenReturn(expected);
 
         TicketAiAnalysisResponse actual = service.analyze(ticketId, tenantId);
@@ -186,7 +221,7 @@ class TicketAiServiceTest {
                 ticket.getTitle(),
                 ticket.getDescription(),
                 ticket.getService().getName(),
-                expectedTeamOptions
+                expectedTeamOptions, List.of()
         );
     }
 
@@ -205,7 +240,7 @@ class TicketAiServiceTest {
                         work(ticket, teams)
                 )
         );
-        when(aiProvider.analyzeTicket(any(), any(), any(), any())).thenReturn(
+        when(aiProvider.analyzeTicket(any(), any(), any(), any(), any())).thenReturn(
                 new TicketAiResult(
                         TicketPriority.CRITICAL,
                         TicketType.INCIDENT,
@@ -220,7 +255,7 @@ class TicketAiServiceTest {
                 com.opspilot.exception.AiProviderPermanentException.class,
                 () -> service.analyze(ticketId, tenantId)
         );
-        verify(persistenceService, never()).complete(any(), any(), any());
+        verify(persistenceService, never()).complete(any(), any(), any(), any());
     }
 
     @Test
@@ -558,7 +593,8 @@ class TicketAiServiceTest {
                 reviewStatus,
                 MODEL,
                 Instant.now(),
-                Instant.now()
+                Instant.now(),
+                List.of()
         );
     }
 }

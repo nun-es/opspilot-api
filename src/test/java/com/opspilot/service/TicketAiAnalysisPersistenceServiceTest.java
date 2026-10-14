@@ -108,15 +108,18 @@ class TicketAiAnalysisPersistenceServiceTest {
                 .thenReturn(Optional.of(analysis));
         when(mapper.toResponse(analysis)).thenReturn(expected);
 
+        UUID sourceId = UUID.randomUUID();
         TicketAiAnalysisResponse actual = service.complete(
                 ticketId,
                 tenantId,
-                result
+                result,
+                List.of(sourceId)
         );
 
         assertSame(expected, actual);
         assertEquals(AiAnalysisStatus.COMPLETED, analysis.getStatus());
         assertEquals(result.suggestedActions(), analysis.getSuggestedActions());
+        assertEquals(java.util.Set.of(sourceId), analysis.getReferencedTicketIds());
         verify(analysisRepository).saveAndFlush(analysis);
     }
 

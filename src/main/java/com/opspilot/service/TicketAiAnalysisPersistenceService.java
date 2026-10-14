@@ -81,7 +81,8 @@ public class TicketAiAnalysisPersistenceService {
     public TicketAiAnalysisResponse complete(
             UUID ticketId,
             UUID tenantId,
-            TicketAiResult result
+            TicketAiResult result,
+            List<UUID> referencedTicketIds
     ) {
         TicketAiAnalysis analysis = analysisRepository
                 .findByTicketIdAndTenantId(ticketId, tenantId)
@@ -96,6 +97,7 @@ public class TicketAiAnalysisPersistenceService {
                     result.reason(),
                     result.suggestedActions()
             );
+            analysis.setReferencedTickets(referencedTicketIds);
             analysisRepository.saveAndFlush(analysis);
         }
 

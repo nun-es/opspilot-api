@@ -1,6 +1,7 @@
 package com.opspilot.ai;
 
 import com.opspilot.dto.ai.AiTeamOption;
+import com.opspilot.dto.ai.SimilarTicketContext;
 import com.opspilot.dto.ai.TicketAiResult;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
@@ -47,6 +48,7 @@ class OllamaAiProviderTest {
     @Test
     void shouldSendTicketContextAndDeserializeStructuredResult() {
         UUID teamId = UUID.randomUUID();
+        UUID sourceTicketId = UUID.randomUUID();
         server.expect(requestTo("http://ollama:11434/api/generate"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
@@ -58,6 +60,8 @@ class OllamaAiProviderTest {
                 .andExpect(jsonPath("$.prompt").value(containsString("Payments")))
                 .andExpect(jsonPath("$.prompt").value(containsString(teamId.toString())))
                 .andExpect(jsonPath("$.prompt").value(containsString("Platform Team")))
+                .andExpect(jsonPath("$.prompt").value(containsString(sourceTicketId.toString())))
+                .andExpect(jsonPath("$.prompt").value(containsString("Restarted payment worker")))
                 .andExpect(jsonPath("$.prompt").value(containsString("[LOW, MEDIUM, HIGH, CRITICAL]")))
                 .andExpect(jsonPath("$.prompt").value(containsString("[REQUEST, QUESTION, PROBLEM, INCIDENT]")))
                 .andExpect(jsonPath("$.prompt").value(containsString("suggestedActions")))
@@ -73,7 +77,9 @@ class OllamaAiProviderTest {
                 "Payment unavailable",
                 "Customers receive error 500",
                 "Payments",
-                List.of(new AiTeamOption(teamId, "Platform Team"))
+                List.of(new AiTeamOption(teamId, "Platform Team")),
+                List.of(new SimilarTicketContext(sourceTicketId, "Previous failure",
+                        "HTTP 500", "Restarted payment worker", 0.91))
         );
 
         assertEquals(TicketPriority.CRITICAL, result.suggestedPriority());
@@ -104,7 +110,7 @@ class OllamaAiProviderTest {
 
         AiProviderPermanentException exception = assertThrows(
                 AiProviderPermanentException.class,
-                () -> provider.analyzeTicket("Title", "Description", "Service", List.of())
+                () -> provider.analyzeTicket("Title", "Description", "Service", List.of(), List.of())
         );
 
         assertEquals("Ollama returned an empty response", exception.getMessage());
@@ -124,7 +130,7 @@ class OllamaAiProviderTest {
 
         AiProviderPermanentException exception = assertThrows(
                 AiProviderPermanentException.class,
-                () -> provider.analyzeTicket("Title", "Description", "Service", List.of())
+                () -> provider.analyzeTicket("Title", "Description", "Service", List.of(), List.of())
         );
 
         assertEquals("Ollama returned invalid analysis JSON", exception.getMessage());
@@ -138,7 +144,7 @@ class OllamaAiProviderTest {
 
         AiProviderTransientException exception = assertThrows(
                 AiProviderTransientException.class,
-                () -> provider.analyzeTicket("Title", "Description", "Service", List.of())
+                () -> provider.analyzeTicket("Title", "Description", "Service", List.of(), List.of())
         );
 
         assertEquals("Ollama temporarily failed with HTTP 500", exception.getMessage());

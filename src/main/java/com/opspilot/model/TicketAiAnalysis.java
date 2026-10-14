@@ -15,8 +15,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Getter
 @Entity
@@ -123,6 +123,17 @@ public class TicketAiAnalysis implements TenantScoped {
     @Column(name = "review_status", nullable = false, length = 30)
     private AiReviewStatus reviewStatus = AiReviewStatus.PENDING;
 
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(
+            name = "ticket_ai_analysis_references",
+            joinColumns = @JoinColumn(
+                    name = "analysis_id",
+                    referencedColumnName = "id"
+            )
+    )
+    private Set<TicketAiAnalysisReference> references =
+            new HashSet<>();
+
     @Column(name = "model_name", nullable = false, length = 100)
     private String modelName;
 
@@ -170,6 +181,32 @@ public class TicketAiAnalysis implements TenantScoped {
 
     public void reject() {
         this.reviewStatus = AiReviewStatus.REJECTED;
+    }
+
+    public void setReferencedTickets(List<UUID> ticketIds) {
+        Objects.requireNonNull(ticketIds);
+
+        UUID currentTenantId = Objects.requireNonNull(
+                tenant.getId()
+        );
+
+        references.clear();
+
+        for (UUID ticketId : ticketIds) {
+            references.add(
+                    new TicketAiAnalysisReference(
+                            currentTenantId,
+                            ticketId
+                    )
+            );
+        }
+    }
+
+    @Transient
+    public Set<UUID> getReferencedTicketIds() {
+        return references.stream()
+                .map(TicketAiAnalysisReference::getReferencedTicketId)
+                .collect(Collectors.toSet());
     }
 
     public void retry(String modelName) {

@@ -64,7 +64,12 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
                 TicketType.INCIDENT,
                 TicketPriority.HIGH
         ));
+        Ticket reference = new Ticket(requester, "Earlier failure", "Same symptom",
+                TicketType.INCIDENT, TicketPriority.HIGH);
+        reference.resolve("Restarted worker");
+        reference = ticketRepository.saveAndFlush(reference);
         TicketAiAnalysis analysis = new TicketAiAnalysis(ticket, "qwen2.5:3b");
+        analysis.setReferencedTickets(List.of(reference.getId()));
         analysis.complete(
                 TicketPriority.CRITICAL,
                 TicketType.INCIDENT,
@@ -100,6 +105,7 @@ class TicketAiAnalysisRepositoryTest extends PostgresIntegrationTest {
                 reloaded.getSuggestedActions()
         );
         assertEquals("qwen2.5:3b", reloaded.getModelName());
+        assertEquals(java.util.Set.of(reference.getId()), reloaded.getReferencedTicketIds());
         assertNotNull(reloaded.getCreatedAt());
         assertNotNull(reloaded.getUpdatedAt());
         assertFalse(analysisRepository.findByTicketIdAndTenantId(

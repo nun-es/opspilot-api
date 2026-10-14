@@ -1,6 +1,7 @@
 package com.opspilot.service;
 
 import com.opspilot.ai.AiProvider;
+import com.opspilot.dto.ai.SimilarTicketContext;
 import com.opspilot.dto.ai.TicketAiResult;
 import com.opspilot.dto.response.TicketAiAnalysisResponse;
 import com.opspilot.dto.response.TicketResponse;
@@ -14,6 +15,7 @@ import com.opspilot.repository.TicketAiAnalysisRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -24,34 +26,55 @@ public class TicketAiService {
     private final AiProvider aiProvider;
     private final TicketService ticketService;
     private final TicketAiAnalysisPersistenceService persistenceService;
+    private final TicketSimilarityService ticketSimilarityService;
 
     public TicketAiService(
             TicketAiAnalysisRepository ticketAiAnalysisRepository,
             TicketAiAnalysisMapper ticketAiAnalysisMapper,
             AiProvider aiProvider,
             TicketService ticketService,
-            TicketAiAnalysisPersistenceService persistenceService
+            TicketAiAnalysisPersistenceService persistenceService, TicketSimilarityService ticketSimilarityService
     ) {
         this.ticketAiAnalysisRepository = ticketAiAnalysisRepository;
         this.ticketAiAnalysisMapper = ticketAiAnalysisMapper;
         this.aiProvider = aiProvider;
         this.ticketService = ticketService;
         this.persistenceService = persistenceService;
+        this.ticketSimilarityService = ticketSimilarityService;
     }
+
 
     public TicketAiAnalysisResponse analyze(UUID ticketId, UUID tenantId) {
         TicketAiAnalysisPersistenceService.Preparation preparation =
                 persistenceService.prepare(ticketId, tenantId);
+
         if (!preparation.shouldProcess()) {
             return preparation.completedResponse();
         }
 
         TicketAiAnalysisPersistenceService.Work work = preparation.work();
+
+        List<SimilarTicketContext> similarTickets =
+                ticketSimilarityService.findSimilarTickets(
+                                tenantId,
+                                work.title(),
+                                work.description()
+                        ).stream()
+                        .map(result -> new SimilarTicketContext(
+                                result.getTicketId(),
+                                result.getTitle(),
+                                result.getDescription(),
+                                result.getResolutionDescription(),
+                                result.getSimilarity()
+                        ))
+                        .toList();
+
         TicketAiResult result = aiProvider.analyzeTicket(
                 work.title(),
                 work.description(),
                 work.managedServiceName(),
-                work.availableTeams()
+                work.availableTeams(),
+                similarTickets
         );
 
         if (result.suggestedTeamId() != null &&
@@ -63,8 +86,14 @@ public class TicketAiService {
             );
         }
 
-        return persistenceService.complete(ticketId, tenantId, result);
+        List<UUID> referencedTicketIds = similarTickets.stream()
+                .map(SimilarTicketContext::ticketId)
+                .distinct()
+                .toList();
+
+        return persistenceService.complete(ticketId, tenantId, result, referencedTicketIds);
     }
+
 
     @Transactional(readOnly = true)
     public TicketAiAnalysisResponse findByTicket(
