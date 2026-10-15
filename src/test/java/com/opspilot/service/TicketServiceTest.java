@@ -367,26 +367,31 @@ class TicketServiceTest {
         verify(ticketMapper).toResponse(ticket);
     }
 
-    @Test
-    void shouldReindexResolvedTicketWhenIndexedContentChanges() {
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"RESOLVED", "CLOSED", "CANCELLED"})
+    void shouldRejectDetailUpdatesToFinalizedTicketWithoutHistoryOrEvent(TicketStatus status) {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
-        Ticket ticket = mock(Ticket.class);
+        Ticket ticket = ticket(tenant(tenantId));
+        finalizeTicket(ticket, status);
         when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
         when(userRepository.findByIdAndTenantId(actorId, tenantId))
                 .thenReturn(Optional.of(mock(User.class)));
-        when(ticket.getTitle()).thenReturn("Original");
-        when(ticket.getDescription()).thenReturn("Original description");
-        when(ticket.getType()).thenReturn(TicketType.INCIDENT);
-        when(ticket.getStatus()).thenReturn(TicketStatus.RESOLVED);
 
-        ticketService.updateTicket(ticketId, tenantId, actorId,
-                new UpdateTicketRequest("Updated", "Original description", TicketType.INCIDENT));
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.updateTicket(
+                ticketId, tenantId, actorId,
+                new UpdateTicketRequest("Updated", "Original description", TicketType.INCIDENT)
+        ));
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.updateTicket(
+                ticketId, tenantId, actorId,
+                new UpdateTicketRequest("Original title", "Original description", TicketType.INCIDENT)
+        ));
 
-        verify(applicationEventPublisher).publishEvent(
-                new com.opspilot.messaging.event.TicketResolvedEvent(tenantId, ticketId));
+        assertEquals(status, ticket.getStatus());
+        assertEquals("Original title", ticket.getTitle());
+        verifyNoInteractions(ticketHistoryService, applicationEventPublisher, ticketMapper);
     }
 
     @Test
@@ -497,6 +502,28 @@ class TicketServiceTest {
         verify(ticketMapper).toResponse(ticket);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"RESOLVED", "CLOSED", "CANCELLED"})
+    void shouldRejectPriorityChangesToFinalizedTicketIncludingUnchangedValue(TicketStatus status) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = ticket(tenant(tenantId));
+        finalizeTicket(ticket, status);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.changePriority(
+                ticketId, tenantId, actorId, TicketPriority.HIGH
+        ));
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.changePriority(
+                ticketId, tenantId, actorId, TicketPriority.CRITICAL
+        ));
+
+        assertEquals(TicketPriority.HIGH, ticket.getPriority());
+        verifyNoInteractions(userRepository, slaPolicyRepository, ticketHistoryService, ticketMapper);
+    }
+
     @Test
     void shouldMapNonResolutionStatusesToExplicitDomainActions() {
         UUID tenantId = UUID.randomUUID();
@@ -509,12 +536,12 @@ class TicketServiceTest {
         when(userRepository.findByIdAndTenantId(actorId, tenantId))
                 .thenReturn(Optional.of(actor));
         when(ticket.getStatus()).thenReturn(
-                TicketStatus.CLOSED,
+                TicketStatus.RESOLVED,
                 TicketStatus.OPEN,
                 TicketStatus.ASSIGNED,
                 TicketStatus.IN_PROGRESS,
                 TicketStatus.RESOLVED,
-                TicketStatus.CLOSED
+                TicketStatus.OPEN
         );
 
         ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.OPEN);
@@ -531,7 +558,7 @@ class TicketServiceTest {
         verify(ticket).close();
         verify(ticket).cancel();
         verify(ticketHistoryService).record(
-                ticket, actor, "STATUS_CHANGED", "status", "CLOSED", "OPEN"
+                ticket, actor, "STATUS_CHANGED", "status", "RESOLVED", "OPEN"
         );
         verify(ticketHistoryService).record(
                 ticket, actor, "STATUS_CHANGED", "status", "RESOLVED", "CLOSED"
@@ -651,6 +678,102 @@ class TicketServiceTest {
         verify(ticketMapper).toResponse(ticket);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"OPEN", "CLOSED"})
+    void shouldReopenOrCloseResolvedTicket(TicketStatus targetStatus) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = ticket(tenant(tenantId));
+        ticket.resolve("Applied the fix");
+        User actor = mock(User.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
+
+        ticketService.changeStatus(ticketId, tenantId, actorId, targetStatus);
+
+        assertEquals(targetStatus, ticket.getStatus());
+        if (targetStatus == TicketStatus.OPEN) {
+            assertNull(ticket.getResolutionDescription());
+            assertNull(ticket.getResolvedAt());
+        } else {
+            assertEquals("Applied the fix", ticket.getResolutionDescription());
+            assertTrue(ticket.getClosedAt() != null);
+        }
+        verify(ticketHistoryService).record(
+                ticket, actor, "STATUS_CHANGED", "status", "RESOLVED", targetStatus.name()
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class,
+            names = {"OPEN", "ASSIGNED", "IN_PROGRESS", "WAITING_FOR_CUSTOMER"})
+    void shouldCloseActiveTicketDirectly(TicketStatus startingStatus) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = ticket(tenant(tenantId));
+        switch (startingStatus) {
+            case ASSIGNED -> ticket.markAssigned();
+            case IN_PROGRESS -> ticket.startProgress();
+            case WAITING_FOR_CUSTOMER -> ticket.waitForCustomer();
+            default -> { }
+        }
+        User actor = mock(User.class);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(actor));
+
+        ticketService.changeStatus(ticketId, tenantId, actorId, TicketStatus.CLOSED);
+
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        assertTrue(ticket.getClosedAt() != null);
+        verify(ticketHistoryService).record(
+                ticket, actor, "STATUS_CHANGED", "status", startingStatus.name(), "CLOSED"
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"CLOSED", "CANCELLED"})
+    void shouldRejectReopeningClosedOrCancelledTicketWithoutHistory(TicketStatus status) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = ticket(tenant(tenantId));
+        finalizeTicket(ticket, status);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(userRepository.findByIdAndTenantId(actorId, tenantId))
+                .thenReturn(Optional.of(mock(User.class)));
+
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.changeStatus(
+                ticketId, tenantId, actorId, TicketStatus.OPEN
+        ));
+
+        assertEquals(status, ticket.getStatus());
+        verifyNoInteractions(ticketHistoryService, ticketMapper);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"CLOSED", "CANCELLED"})
+    void shouldTreatSameFinalStatusAsNoOp(TicketStatus status) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        Ticket ticket = ticket(tenant(tenantId));
+        finalizeTicket(ticket, status);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+
+        ticketService.changeStatus(ticketId, tenantId, UUID.randomUUID(), status);
+
+        assertEquals(status, ticket.getStatus());
+        verifyNoInteractions(userRepository, ticketHistoryService);
+        verify(ticketMapper).toResponse(ticket);
+    }
+
     @Test
     void shouldAssignUserInsideRequestedTenant() {
         UUID tenantId = UUID.randomUUID();
@@ -701,6 +824,99 @@ class TicketServiceTest {
                 ticket, actor, "TEAM_CHANGED", "team", null, "New team"
         );
         verify(ticketMapper).toResponse(ticket);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"RESOLVED", "CLOSED", "CANCELLED"})
+    void shouldRejectUserAssignmentToFinalizedTicketIncludingSameAssignee(TicketStatus status) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        UUID assigneeId = UUID.randomUUID();
+        Tenant tenant = tenant(tenantId);
+        Ticket ticket = ticket(tenant);
+        User assignee = user(tenant, assigneeId);
+        ticket.assignTo(assignee);
+        finalizeTicket(ticket, status);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.assignUser(
+                ticketId, tenantId, actorId, assigneeId
+        ));
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.assignUser(
+                ticketId, tenantId, actorId, UUID.randomUUID()
+        ));
+
+        assertSame(assignee, ticket.getAssignedUser());
+        verifyNoInteractions(userRepository, ticketHistoryService, ticketMapper);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"RESOLVED", "CLOSED", "CANCELLED"})
+    void shouldRejectTeamAssignmentToFinalizedTicketIncludingSameTeam(TicketStatus status) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        Tenant tenant = tenant(tenantId);
+        Ticket ticket = ticket(tenant);
+        Team team = team(tenant, teamId);
+        ticket.assignTo(team);
+        finalizeTicket(ticket, status);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.assignTeam(
+                ticketId, tenantId, actorId, teamId
+        ));
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.assignTeam(
+                ticketId, tenantId, actorId, UUID.randomUUID()
+        ));
+
+        assertSame(team, ticket.getAssignedTeam());
+        verifyNoInteractions(userRepository, teamRepository, ticketHistoryService, ticketMapper);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TicketStatus.class, names = {"RESOLVED", "CLOSED", "CANCELLED"})
+    void shouldRejectTypeChangesToFinalizedTicketIncludingUnchangedValue(TicketStatus status) {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Ticket ticket = ticket(tenant(tenantId));
+        finalizeTicket(ticket, status);
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.changeType(
+                ticketId, tenantId, actorId, TicketType.INCIDENT
+        ));
+        assertThrows(InvalidTicketStateException.class, () -> ticketService.changeType(
+                ticketId, tenantId, actorId, TicketType.PROBLEM
+        ));
+
+        assertEquals(TicketType.INCIDENT, ticket.getType());
+        verifyNoInteractions(userRepository, ticketHistoryService, ticketMapper);
+    }
+
+    private Ticket ticket(Tenant tenant) {
+        return new Ticket(
+                user(tenant, UUID.randomUUID()),
+                "Original title",
+                "Original description",
+                TicketType.INCIDENT,
+                TicketPriority.HIGH
+        );
+    }
+
+    private void finalizeTicket(Ticket ticket, TicketStatus status) {
+        switch (status) {
+            case RESOLVED -> ticket.resolve("Applied the fix");
+            case CLOSED -> ticket.close();
+            case CANCELLED -> ticket.cancel();
+            default -> throw new IllegalArgumentException("Expected a finalized ticket status");
+        }
     }
 
     private CreateTicketRequest request(UUID serviceId, UUID teamId) {

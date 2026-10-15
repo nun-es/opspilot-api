@@ -227,7 +227,19 @@ public class Ticket implements TenantScoped {
         this.status = TicketStatus.OPEN;
     }
 
+    public void assertEditable() {
+        if (status == TicketStatus.RESOLVED
+                || status == TicketStatus.CLOSED
+                || status == TicketStatus.CANCELLED) {
+
+            throw new InvalidTicketStateException(
+                    "Ticket must be active to be modified"
+            );
+        }
+    }
+
     public void relateTo(ManagedService service) {
+        assertEditable();
         validateSameTenant(service);
         this.service = service;
         this.serviceId = service == null ? null : service.getId();
@@ -235,6 +247,8 @@ public class Ticket implements TenantScoped {
     }
 
     public void updateDetails(String title, String description, TicketType type) {
+        assertEditable();
+
         this.title = title;
         this.description = description;
         this.type = type;
@@ -246,10 +260,12 @@ public class Ticket implements TenantScoped {
     }
 
     public void assignTo(Team team) {
+        assertEditable();
         assignToTeam(team);
     }
 
     public void assignToUser(User user) {
+        assertEditable();
         validateSameTenant(user);
         this.assignedUser = user;
         this.assignedUserId = user == null ? null : user.getId();
@@ -257,6 +273,7 @@ public class Ticket implements TenantScoped {
     }
 
     public void assignToTeam(Team team) {
+        assertEditable();
         validateSameTenant(team);
         this.assignedTeam = team;
         this.assignedTeamId = team == null ? null : team.getId();
@@ -264,6 +281,7 @@ public class Ticket implements TenantScoped {
     }
 
     public void applySla(SlaPolicy slaPolicy) {
+        assertEditable();
         validateSameTenant(slaPolicy);
         this.slaPolicy = slaPolicy;
         this.slaPolicyId = slaPolicy == null ? null : slaPolicy.getId();
@@ -288,34 +306,34 @@ public class Ticket implements TenantScoped {
     }
 
     public void changePriority(TicketPriority priority) {
+        assertEditable();
         this.priority = priority;
         touch();
     }
 
     public void changeType(TicketType type) {
+        assertEditable();
         this.type = Objects.requireNonNull(type);
+        touch();
     }
 
     public void markAssigned() {
+        assertEditable();
         transitionTo(TicketStatus.ASSIGNED);
     }
 
     public void startProgress() {
+        assertEditable();
         transitionTo(TicketStatus.IN_PROGRESS);
     }
 
     public void waitForCustomer() {
+        assertEditable();
         transitionTo(TicketStatus.WAITING_FOR_CUSTOMER);
     }
 
     public void resolve(String resolutionDescription) {
-        if (status == TicketStatus.RESOLVED ||
-                status == TicketStatus.CLOSED ||
-                status == TicketStatus.CANCELLED) {
-            throw new InvalidTicketStateException(
-                    "Ticket cannot be resolved from its current status"
-            );
-        }
+        assertEditable();
 
         if (resolutionDescription == null || resolutionDescription.isBlank()) {
             throw new IllegalArgumentException(
@@ -331,9 +349,10 @@ public class Ticket implements TenantScoped {
     }
 
     public void close() {
-        if (status != TicketStatus.RESOLVED) {
+        if (status == TicketStatus.CLOSED
+                || status == TicketStatus.CANCELLED) {
             throw new InvalidTicketStateException(
-                    "Only resolved tickets can be closed"
+                    "Ticket cannot be closed from its current status"
             );
         }
 
@@ -343,10 +362,17 @@ public class Ticket implements TenantScoped {
     }
 
     public void cancel() {
+        assertEditable();
         transitionTo(TicketStatus.CANCELLED);
     }
 
     public void reopen() {
+        if (status == TicketStatus.CLOSED
+                || status == TicketStatus.CANCELLED) {
+            throw new InvalidTicketStateException(
+                    "Closed or cancelled tickets cannot be reopened"
+            );
+        }
         status = TicketStatus.OPEN;
         resolvedAt = null;
         closedAt = null;
@@ -355,6 +381,7 @@ public class Ticket implements TenantScoped {
     }
 
     public void markFirstResponse() {
+        assertEditable();
         if (firstResponseAt == null) {
             firstResponseAt = Instant.now();
             touch();
@@ -362,6 +389,7 @@ public class Ticket implements TenantScoped {
     }
 
     private void transitionTo(TicketStatus newStatus) {
+        assertEditable();
         status = newStatus;
         resolvedAt = null;
         closedAt = null;

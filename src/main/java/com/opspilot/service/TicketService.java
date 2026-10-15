@@ -172,15 +172,6 @@ public class TicketService {
             );
         }
 
-        if ((ticket.getStatus() == TicketStatus.RESOLVED
-                || ticket.getStatus() == TicketStatus.CLOSED)
-                && (!oldTitle.equals(request.title())
-                || !oldDescription.equals(request.description()))) {
-            applicationEventPublisher.publishEvent(
-                    new TicketResolvedEvent(tenantId, ticketId)
-            );
-        }
-
         return ticketMapper.toResponse(ticket);
     }
 
@@ -192,7 +183,7 @@ public class TicketService {
             TicketPriority priority
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
-
+        ticket.assertEditable();
 
         TicketPriority oldPriority = ticket.getPriority();
 
@@ -320,6 +311,7 @@ public class TicketService {
             UUID assigneeUserId
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticket.assertEditable();
         User actor = findUserByIdAndTenant(actorUserId, tenantId);
         User assignee = findUserByIdAndTenant(assigneeUserId, tenantId);
 
@@ -351,6 +343,7 @@ public class TicketService {
             UUID teamId
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticket.assertEditable();
 
         User actor = findUserByIdAndTenant(userId, tenantId);
 
@@ -380,6 +373,7 @@ public class TicketService {
     @Transactional
     public TicketResponse changeType(UUID ticketId, UUID tenantId, UUID userId, TicketType type) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticket.assertEditable();
 
         TicketType oldType = ticket.getType();
 
