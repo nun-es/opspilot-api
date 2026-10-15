@@ -8,32 +8,27 @@ import com.opspilot.dto.response.MeResponse;
 import com.opspilot.dto.response.TenantResponse;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.exception.InvalidInvitationException;
-import com.opspilot.model.Tenant;
-import com.opspilot.model.User;
-import com.opspilot.security.AuthenticationUser;
+import com.opspilot.exception.UserNotFoundException;
 import com.opspilot.service.AuthService;
 import com.opspilot.service.UserInvitationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -150,36 +145,59 @@ class AuthControllerTest {
                 ))
                 .andExpect(jsonPath("$.instance").value("/api/v1/auth/me"))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        verifyNoInteractions(authService);
     }
 
     @Test
-    void shouldReturnCurrentAuthenticatedDomainUser() throws Exception {
+    void shouldReturnCurrentUserFromJwtClaims() throws Exception {
+        UUID userId = UUID.randomUUID();
         UUID tenantId = UUID.randomUUID();
-        Tenant tenant = new Tenant("OpsPilot", "opspilot");
-        ReflectionTestUtils.setField(tenant, "id", tenantId);
-        User user = new User(tenant, "Admin", "admin@opspilot.com", "hash", UserStatus.ACTIVE);
-        AuthenticationUser principal = new AuthenticationUser(
-                user,
-                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
-        );
         MeResponse response = new MeResponse(
-                user.getName(),
-                user.getEmail(),
-                user.getStatus(),
-                new TenantResponse(tenantId, tenant.getName(), tenant.getSlug(), Instant.now(), Instant.now())
+                "Admin",
+                "admin@opspilot.com",
+                UserStatus.ACTIVE,
+                new TenantResponse(tenantId, "OpsPilot", "opspilot", Instant.now(), Instant.now())
         );
-        when(authService.me(user)).thenReturn(response);
-        UsernamePasswordAuthenticationToken authentication = UsernamePasswordAuthenticationToken.authenticated(
-                principal,
-                null,
-                principal.getAuthorities()
-        );
+        when(jwtDecoder.decode("signed-jwt")).thenReturn(jwt(userId, tenantId));
+        when(authService.me(userId, tenantId)).thenReturn(response);
 
-        mockMvc.perform(get("/api/v1/auth/me").with(authentication(authentication)))
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer signed-jwt"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Admin"))
                 .andExpect(jsonPath("$.email").value("admin@opspilot.com"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.tenant.id").value(tenantId.toString()));
 
-        verify(authService).me(user);
+        verify(authService).me(userId, tenantId);
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenJwtUserIsAbsentFromTenant() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID tenantId = UUID.randomUUID();
+        when(jwtDecoder.decode("signed-jwt")).thenReturn(jwt(userId, tenantId));
+        when(authService.me(userId, tenantId)).thenThrow(new UserNotFoundException());
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer signed-jwt"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource not found"))
+                .andExpect(jsonPath("$.detail").value("User not found"))
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+
+        verify(authService).me(userId, tenantId);
+    }
+
+    private Jwt jwt(UUID userId, UUID tenantId) {
+        Instant now = Instant.now();
+        return Jwt.withTokenValue("signed-jwt")
+                .header("alg", "RS256")
+                .subject(userId.toString())
+                .claim("tenantId", tenantId.toString())
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(300))
+                .build();
     }
 }
