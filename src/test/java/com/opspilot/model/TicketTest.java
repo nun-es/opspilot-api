@@ -98,16 +98,17 @@ class TicketTest {
         assertTrue(resolvedAt != null);
         assertEquals("Applied the permanent fix", ticket.getResolutionDescription());
 
+        ticket.reopen();
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertNull(ticket.getResolvedAt());
+        assertNull(ticket.getResolutionDescription());
+
         ticket.close();
         Instant closedAt = ticket.getClosedAt();
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
         assertTrue(closedAt != null);
 
-        ticket.reopen();
-        assertEquals(TicketStatus.OPEN, ticket.getStatus());
-        assertNull(ticket.getResolvedAt());
-        assertNull(ticket.getResolutionDescription());
-        assertNull(ticket.getClosedAt());
+        assertThrows(InvalidTicketStateException.class, ticket::reopen);
     }
 
     @ParameterizedTest
@@ -125,11 +126,11 @@ class TicketTest {
     }
 
     @Test
-    void shouldOnlyCloseResolvedTicket() {
-        assertThrows(InvalidTicketStateException.class, ticket::close);
+    void shouldCloseActiveTicket() {
+        ticket.close();
 
-        assertEquals(TicketStatus.OPEN, ticket.getStatus());
-        assertNull(ticket.getClosedAt());
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        assertTrue(ticket.getClosedAt() != null);
     }
 
     @ParameterizedTest
@@ -154,12 +155,12 @@ class TicketTest {
     }
 
     @Test
-    void shouldClearResolutionWhenTransitioningBackToActiveStatus() {
+    void shouldClearResolutionWhenReopeningResolvedTicket() {
         ticket.resolve("Applied the permanent fix");
 
-        ticket.startProgress();
+        ticket.reopen();
 
-        assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
         assertNull(ticket.getResolvedAt());
         assertNull(ticket.getResolutionDescription());
         assertNull(ticket.getClosedAt());
