@@ -3,15 +3,16 @@ package com.opspilot.mail;
 import com.opspilot.model.TicketSlaAlert;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
-
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
 @Service
@@ -58,7 +59,7 @@ public class EmailService {
                         background-color: #f4f4f5;
                         font-family: Arial, sans-serif;
                     ">
-
+                    
                         <div style="
                             max-width: 600px;
                             margin: 40px auto;
@@ -66,7 +67,7 @@ public class EmailService {
                             border-radius: 12px;
                             padding: 40px;
                         ">
-
+                    
                             <h1 style="
                                 margin-top: 0;
                                 color: #18181b;
@@ -74,7 +75,7 @@ public class EmailService {
                             ">
                                 Você foi convidado para o OpsPilot
                             </h1>
-
+                    
                             <p style="
                                 color: #52525b;
                                 font-size: 16px;
@@ -82,7 +83,7 @@ public class EmailService {
                             ">
                                 Olá, %s!
                             </p>
-
+                    
                             <p style="
                                 color: #52525b;
                                 font-size: 16px;
@@ -92,7 +93,7 @@ public class EmailService {
                                 Para ativar sua conta e definir sua senha,
                                 clique no botão abaixo.
                             </p>
-
+                    
                             <div style="
                                 text-align: center;
                                 margin: 32px 0;
@@ -110,7 +111,7 @@ public class EmailService {
                                     Ativar minha conta
                                 </a>
                             </div>
-
+                    
                             <p style="
                                 color: #71717a;
                                 font-size: 14px;
@@ -119,13 +120,13 @@ public class EmailService {
                                 Se você não esperava receber este convite,
                                 pode ignorar este email.
                             </p>
-
+                    
                             <hr style="
                                 border: none;
                                 border-top: 1px solid #e4e4e7;
                                 margin: 30px 0;
                             ">
-
+                    
                             <p style="
                                 color: #a1a1aa;
                                 font-size: 12px;
@@ -133,9 +134,9 @@ public class EmailService {
                             ">
                                 OpsPilot
                             </p>
-
+                    
                         </div>
-
+                    
                     </body>
                     </html>
                     """.formatted(name, activationUrl);
@@ -164,44 +165,254 @@ public class EmailService {
             TicketSlaAlert.Kind kind,
             Instant dueAt
     ) {
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper =
+                    new MimeMessageHelper(message, "UTF-8");
+
+            boolean warning = kind.name().endsWith("_WARNING");
+
+            String subject = warning
+                    ? "[OpsPilot] SLA próximo do vencimento"
+                    : "[OpsPilot] SLA violado - Escalonamento";
+
+            String html = buildSlaAlertHtml(
+                    recipientName,
+                    ticketId,
+                    ticketTitle,
+                    kind,
+                    dueAt
+            );
+
+            helper.setFrom(from);
+            helper.setTo(email);
+            helper.setSubject(subject);
+            helper.setText(html, true);
+
+            mailSender.send(message);
+
+        } catch (MessagingException e) {
+            throw new IllegalStateException(
+                    "Failed to send SLA alert email", e
+            );
+        }
+    }
+
+    private String buildSlaAlertHtml(
+            String recipientName,
+            UUID ticketId,
+            String ticketTitle,
+            TicketSlaAlert.Kind kind,
+            Instant dueAt
+    ) {
         boolean warning = kind.name().endsWith("_WARNING");
 
-        String subject = warning
-                ? "[OpsPilot] SLA próximo do vencimento"
-                : "[OpsPilot] SLA violado - Escalonamento";
+        String color = warning ? "#b45309" : "#dc2626";
+        String background = warning ? "#fffbeb" : "#fef2f2";
 
-        String message = """
-                Olá, %s!
+        String heading = warning
+                ? "SLA próximo do vencimento"
+                : "SLA violado";
 
-                %s
+        String description = warning
+                ? "Um ticket está próximo do prazo limite. "
+                + "Verifique os detalhes e tome as ações necessárias."
+                : "O prazo de atendimento foi ultrapassado. "
+                + "Este ticket precisa de atenção.";
 
-                Ticket: %s
-                Título: %s
-                Tipo de alerta: %s
-                Prazo do SLA (UTC): %s
+        String alertType = switch (kind) {
+            case FIRST_RESPONSE_WARNING,
+                 FIRST_RESPONSE_BREACH -> "Primeira resposta";
 
-                Acesse o OpsPilot para acompanhar o ticket.
+            case RESOLUTION_WARNING,
+                 RESOLUTION_BREACH -> "Resolução";
+        };
 
-                Equipe OpsPilot
+        String formattedDueAt = DateTimeFormatter
+                .ofPattern("dd/MM/yyyy 'às' HH:mm")
+                .withZone(ZoneId.of("America/Sao_Paulo"))
+                .format(dueAt);
+
+        String appUrl = UriComponentsBuilder
+                .fromUriString(frontendUrl)
+                .build()
+                .toUriString();
+
+        return """
+                <!DOCTYPE html>
+                <html lang="pt-BR">
+                <body style="
+                    margin: 0;
+                    padding: 32px 16px;
+                    background-color: #f4f4f5;
+                    font-family: Arial, sans-serif;
+                ">
+                
+                    <div style="
+                        max-width: 600px;
+                        margin: 0 auto;
+                        background-color: #ffffff;
+                        border-radius: 12px;
+                        overflow: hidden;
+                    ">
+                
+                        <div style="
+                            padding: 28px 36px;
+                            border-bottom: 1px solid #e4e4e7;
+                        ">
+                            <strong style="
+                                color: #18181b;
+                                font-size: 20px;
+                            ">OpsPilot</strong>
+                        </div>
+                
+                        <div style="padding: 36px;">
+                
+                            <div style="
+                                display: inline-block;
+                                background-color: %s;
+                                color: %s;
+                                padding: 8px 12px;
+                                border-radius: 6px;
+                                font-size: 12px;
+                                font-weight: bold;
+                            ">
+                                %s
+                            </div>
+                
+                            <h1 style="
+                                font-size: 25px;
+                                color: #18181b;
+                                margin: 24px 0;
+                            ">
+                                %s
+                            </h1>
+                
+                            <p style="
+                                color: #52525b;
+                                font-size: 16px;
+                            ">
+                                Olá, %s!
+                            </p>
+                
+                            <p style="
+                                color: #52525b;
+                                font-size: 15px;
+                                line-height: 1.7;
+                            ">
+                                %s
+                            </p>
+                
+                            <div style="
+                                background-color: #f8fafc;
+                                border: 1px solid #e4e4e7;
+                                border-radius: 8px;
+                                padding: 24px;
+                                margin: 28px 0;
+                            ">
+                
+                                <p style="
+                                    color: #71717a;
+                                    font-size: 12px;
+                                    margin: 0 0 8px;
+                                ">TICKET</p>
+                
+                                <h2 style="
+                                    font-size: 18px;
+                                    color: #18181b;
+                                    margin: 0 0 20px;
+                                ">%s</h2>
+                
+                                <p style="
+                                    color: #52525b;
+                                    font-size: 14px;
+                                ">
+                                    <strong>Identificador:</strong> %s
+                                </p>
+                
+                                <p style="
+                                    color: #52525b;
+                                    font-size: 14px;
+                                ">
+                                    <strong>Tipo de SLA:</strong> %s
+                                </p>
+                
+                                <p style="
+                                    color: %s;
+                                    font-size: 14px;
+                                    font-weight: bold;
+                                ">
+                                    Prazo limite: %s
+                                </p>
+                
+                                <p style="
+                                    color: #71717a;
+                                    font-size: 12px;
+                                    margin-bottom: 0;
+                                ">
+                                    Horário de Brasília
+                                </p>
+                
+                            </div>
+                
+                            <div style="
+                                text-align: center;
+                                margin: 32px 0;
+                            ">
+                                <a href="%s" style="
+                                    display: inline-block;
+                                    background-color: #18181b;
+                                    color: #ffffff;
+                                    text-decoration: none;
+                                    padding: 14px 28px;
+                                    border-radius: 8px;
+                                    font-weight: bold;
+                                    font-size: 14px;
+                                ">
+                                    Acessar OpsPilot
+                                </a>
+                            </div>
+                
+                            <p style="
+                                color: #71717a;
+                                font-size: 13px;
+                                line-height: 1.6;
+                            ">
+                                Esta é uma notificação automática
+                                do sistema de monitoramento de SLA.
+                            </p>
+                
+                        </div>
+                
+                        <div style="
+                            border-top: 1px solid #e4e4e7;
+                            padding: 20px;
+                            text-align: center;
+                        ">
+                            <span style="
+                                color: #a1a1aa;
+                                font-size: 12px;
+                            ">OpsPilot • Gestão inteligente de tickets</span>
+                        </div>
+                
+                    </div>
+                </body>
+                </html>
                 """.formatted(
-                recipientName,
-                warning
-                        ? "O prazo de um ticket está próximo do vencimento."
-                        : "O SLA de um ticket foi violado e requer atenção.",
+                background,
+                color,
+                warning ? "ALERTA DE SLA" : "ESCALONAMENTO DE SLA",
+                heading,
+                HtmlUtils.htmlEscape(recipientName),
+                description,
+                HtmlUtils.htmlEscape(ticketTitle),
                 ticketId,
-                ticketTitle,
-                kind.name(),
-                dueAt
+                alertType,
+                color,
+                formattedDueAt,
+                HtmlUtils.htmlEscape(appUrl)
         );
-
-        SimpleMailMessage mail = new SimpleMailMessage();
-
-        mail.setFrom(from);
-        mail.setTo(email);
-        mail.setSubject(subject);
-        mail.setText(message);
-
-        mailSender.send(mail);
     }
+
 
 }
