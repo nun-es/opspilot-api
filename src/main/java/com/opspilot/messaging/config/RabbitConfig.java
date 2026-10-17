@@ -4,17 +4,17 @@ import com.opspilot.exception.AiProviderPermanentException;
 import com.opspilot.exception.AiProviderTransientException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.messaging.recovery.TicketAiDeadLetterRecoverer;
-import java.time.Duration;
+import com.opspilot.messaging.recovery.SlaAlertDeadLetterRecoverer;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory.ConfirmType;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
 import org.springframework.amqp.rabbit.retry.RepublishMessageRecovererWithConfirms;
-import org.springframework.amqp.rabbit.connection.CachingConnectionFactory.ConfirmType;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -25,10 +25,29 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailParseException;
+
+import java.time.Duration;
 
 
 @Configuration
 public class RabbitConfig {
+
+    public static final String SLA_ALERT_QUEUE =
+            "sla.alert.notification";
+
+    public static final String SLA_ALERT_ROUTING_KEY =
+            "sla.alert.created";
+
+    public static final String SLA_ALERT_DLQ =
+            "sla.alert.notification.dlq";
+
+    public static final String SLA_ALERT_DLX =
+            "sla.alert.notification.dlx";
+
+    public static final String SLA_ALERT_FAILED_KEY =
+            "sla.alert.failed";
 
     public static final String USER_INVITATION_QUEUE = "user.invitation.email";
 
@@ -87,6 +106,45 @@ public class RabbitConfig {
     @Bean
     public DirectExchange ticketEmbeddingDeadLetterExchange() {
         return new DirectExchange(TICKET_EMBEDDING_DLX);
+    }
+
+    @Bean
+    public Queue slaAlertQueue() {
+        return QueueBuilder.durable(SLA_ALERT_QUEUE)
+                .deadLetterExchange(SLA_ALERT_DLX)
+                .deadLetterRoutingKey(SLA_ALERT_FAILED_KEY)
+                .build();
+    }
+
+    @Bean
+    public Queue slaAlertDlq() {
+        return QueueBuilder.durable(SLA_ALERT_DLQ).build();
+    }
+
+    @Bean
+    public DirectExchange slaAlertDeadLetterExchange() {
+        return new DirectExchange(SLA_ALERT_DLX);
+    }
+
+    @Bean
+    public Binding slaAlertBinding(
+            @Qualifier("slaAlertQueue") Queue queue,
+            @Qualifier("opspilotExchange") DirectExchange exchange
+    ) {
+        return BindingBuilder.bind(queue)
+                .to(exchange)
+                .with(SLA_ALERT_ROUTING_KEY);
+    }
+
+    @Bean
+    public Binding slaAlertDlqBinding(
+            @Qualifier("slaAlertDlq") Queue queue,
+            @Qualifier("slaAlertDeadLetterExchange")
+            DirectExchange exchange
+    ) {
+        return BindingBuilder.bind(queue)
+                .to(exchange)
+                .with(SLA_ALERT_FAILED_KEY);
     }
 
     @Bean
@@ -188,6 +246,59 @@ public class RabbitConfig {
         recoverer.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         recoverer.includeStackTrace(false);
         return recoverer;
+    }
+
+    @Bean("slaAlertDlqRepublishRecoverer")
+    public MessageRecoverer slaAlertDlqRepublishRecoverer(
+            ConnectionFactory connectionFactory
+    ) {
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMandatory(true);
+        RepublishMessageRecovererWithConfirms recoverer =
+                new RepublishMessageRecovererWithConfirms(
+                        template, SLA_ALERT_DLX, SLA_ALERT_FAILED_KEY,
+                        ConfirmType.CORRELATED);
+        recoverer.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        recoverer.includeStackTrace(false);
+        return recoverer;
+    }
+
+    @Bean("slaAlertRetryInterceptor")
+    public MethodInterceptor slaAlertRetryInterceptor(
+            SlaAlertDeadLetterRecoverer recoverer,
+            @Value("${app.sla.retry.max-attempts:3}") int maxAttempts,
+            @Value("${app.sla.retry.initial-interval:1s}") Duration initialInterval,
+            @Value("${app.sla.retry.multiplier:2.0}") double multiplier,
+            @Value("${app.sla.retry.max-interval:10s}") Duration maxInterval
+    ) {
+        if (maxAttempts < 1) {
+            throw new IllegalArgumentException("SLA alert max attempts must be positive");
+        }
+        return RetryInterceptorBuilder.stateless()
+                .maxRetries(maxAttempts - 1)
+                .backOffOptions(initialInterval.toMillis(), multiplier,
+                        maxInterval.toMillis())
+                .configureRetryPolicy(policy -> policy.excludes(
+                        MailAuthenticationException.class,
+                        MailParseException.class,
+                        IllegalArgumentException.class
+                ))
+                .recoverer(recoverer)
+                .build();
+    }
+
+    @Bean("slaAlertListenerContainerFactory")
+    public SimpleRabbitListenerContainerFactory slaAlertListenerContainerFactory(
+            SimpleRabbitListenerContainerFactoryConfigurer configurer,
+            ConnectionFactory connectionFactory,
+            @Qualifier("slaAlertRetryInterceptor") MethodInterceptor retryInterceptor
+    ) {
+        SimpleRabbitListenerContainerFactory factory =
+                new SimpleRabbitListenerContainerFactory();
+        configurer.configure(factory, connectionFactory);
+        factory.setAdviceChain(retryInterceptor);
+        factory.setDefaultRequeueRejected(true);
+        return factory;
     }
 
     @Bean("ticketEmbeddingRetryInterceptor")

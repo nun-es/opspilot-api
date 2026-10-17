@@ -5,6 +5,7 @@ import com.opspilot.messaging.event.TicketResolvedEvent;
 import com.opspilot.messaging.event.UserInvitationEvent;
 import com.opspilot.messaging.consumer.TicketCreatedConsumer;
 import com.opspilot.messaging.consumer.TicketResolvedConsumer;
+import com.opspilot.messaging.consumer.SlaAlertConsumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.core.Binding;
@@ -106,6 +107,27 @@ class RabbitConfigTest {
                 RabbitConfig.TICKET_AI_DEAD_LETTER_ROUTING_KEY,
                 binding.getRoutingKey()
         );
+    }
+
+    @Test
+    void shouldDeclareSlaQueueDlqAndDedicatedRetryFactory() throws Exception {
+        Queue queue = config.slaAlertQueue();
+        Queue dlq = config.slaAlertDlq();
+        DirectExchange dlx = config.slaAlertDeadLetterExchange();
+        Binding binding = config.slaAlertDlqBinding(dlq, dlx);
+
+        assertTrue(queue.isDurable());
+        assertEquals(RabbitConfig.SLA_ALERT_DLX,
+                queue.getArguments().get("x-dead-letter-exchange"));
+        assertEquals(RabbitConfig.SLA_ALERT_FAILED_KEY,
+                queue.getArguments().get("x-dead-letter-routing-key"));
+        assertEquals(RabbitConfig.SLA_ALERT_DLQ, dlq.getName());
+        assertEquals(RabbitConfig.SLA_ALERT_FAILED_KEY, binding.getRoutingKey());
+
+        RabbitListener listener = SlaAlertConsumer.class
+                .getMethod("consume", com.opspilot.messaging.event.SlaAlertEvent.class)
+                .getAnnotation(RabbitListener.class);
+        assertEquals("slaAlertListenerContainerFactory", listener.containerFactory());
     }
 
     @Test

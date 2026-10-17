@@ -84,7 +84,37 @@ class TicketTest {
                 ticket.getFirstResponseDueAt(),
                 ticket.getResolutionDueAt()
         ));
+        assertEquals(Duration.ofMinutes(3), Duration.between(
+                ticket.getFirstResponseWarningAt(),
+                ticket.getFirstResponseDueAt()
+        ));
+        assertEquals(Duration.ofMinutes(24), Duration.between(
+                ticket.getResolutionWarningAt(),
+                ticket.getResolutionDueAt()
+        ));
         assertTrue(!ticket.getFirstResponseDueAt().isBefore(before.plusSeconds(15 * 60)));
+    }
+
+    @Test
+    void shouldNotRestartCompletedFirstResponseWhenSlaChanges() {
+        SlaPolicy initial = new SlaPolicy(
+                tenant, managedService, "Low", TicketPriority.LOW, 30, 120
+        );
+        SlaPolicy changed = new SlaPolicy(
+                tenant, managedService, "Critical", TicketPriority.CRITICAL, 5, 60
+        );
+        ticket.applySla(initial);
+        ticket.markFirstResponse();
+        Instant completedDueAt = ticket.getFirstResponseDueAt();
+        Instant completedWarningAt = ticket.getFirstResponseWarningAt();
+
+        ticket.applySla(changed);
+
+        assertEquals(completedDueAt, ticket.getFirstResponseDueAt());
+        assertEquals(completedWarningAt, ticket.getFirstResponseWarningAt());
+        assertEquals(Duration.ofMinutes(12), Duration.between(
+                ticket.getResolutionWarningAt(), ticket.getResolutionDueAt()
+        ));
     }
 
     @Test

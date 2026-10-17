@@ -16,6 +16,7 @@ import com.opspilot.exception.TeamNotFoundException;
 import com.opspilot.exception.TenantMismatchException;
 import com.opspilot.exception.TenantNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
+import com.opspilot.exception.TicketSlaAlertNotFoundException;
 import com.opspilot.exception.UserNotFoundException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -285,6 +286,7 @@ public class GlobalExceptionHandler {
             SlaPolicyNotFoundException.class,
             TenantNotFoundException.class,
             TicketNotFoundException.class,
+            TicketSlaAlertNotFoundException.class,
             UserNotFoundException.class
     })
     public ProblemDetail handleResourceNotFound(RuntimeException exception) {

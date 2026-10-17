@@ -4,19 +4,30 @@ import com.opspilot.dto.request.*;
 import com.opspilot.dto.response.TicketCommentResponse;
 import com.opspilot.dto.response.TicketHistoryResponse;
 import com.opspilot.dto.response.TicketResponse;
+import com.opspilot.dto.response.TicketSlaAlertResponse;
 import com.opspilot.security.CurrentUser;
 import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketService;
+import com.opspilot.service.TicketSlaAlertService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -28,21 +39,13 @@ import java.util.UUID;
 @RequestMapping("/api/v1/tickets")
 @Tag(name = "Tickets")
 @SecurityRequirement(name = "bearerAuth")
+@RequiredArgsConstructor
 public class TicketController {
 
     private final TicketService ticketService;
     private final TicketHistoryService ticketHistoryService;
     private final TicketCommentService ticketCommentService;
-
-    public TicketController(
-            TicketService ticketService,
-            TicketHistoryService ticketHistoryService,
-            TicketCommentService ticketCommentService
-    ) {
-        this.ticketService = ticketService;
-        this.ticketHistoryService = ticketHistoryService;
-        this.ticketCommentService = ticketCommentService;
-    }
+    private final TicketSlaAlertService ticketSlaAlertService;
 
     @PostMapping
     @Operation(summary = "Create ticket")
@@ -293,6 +296,53 @@ public class TicketController {
                 CurrentUser.getTenantId(jwt),
                 CurrentUser.getUserId(jwt),
                 request.teamId()
+        ));
+    }
+
+    @GetMapping("/{ticketId}/sla-alerts")
+    @Operation(
+            summary = "List ticket SLA alerts",
+            description = "Lists SLA alerts for a ticket in the authenticated user's organization. "
+                    + "Administrators and managers have organization-wide access; agents need a direct "
+                    + "assignment or membership in the assigned team. "
+                    + "Supports page, size and sort query parameters; the default sort is createdAt,desc."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Ticket SLA alerts returned"),
+            @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized"),
+            @ApiResponse(responseCode = "403", ref = "#/components/responses/Forbidden"),
+            @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+    })
+    @Parameters({
+            @Parameter(name = "page", in = ParameterIn.QUERY,
+                    description = "Zero-based page index", example = "0"),
+            @Parameter(name = "size", in = ParameterIn.QUERY,
+                    description = "Number of alerts per page", example = "20"),
+            @Parameter(name = "sort", in = ParameterIn.QUERY,
+                    description = "Sort criteria as property,direction; repeat for multiple fields",
+                    example = "createdAt,desc")
+    })
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
+    public ResponseEntity<Page<TicketSlaAlertResponse>> findSlaAlerts(
+            @Parameter(description = "Ticket identifier") @PathVariable UUID ticketId,
+            @AuthenticationPrincipal Jwt jwt,
+            Authentication authentication,
+            @PageableDefault(
+                    sort = "createdAt",
+                    direction = Sort.Direction.DESC
+            ) Pageable pageable
+    ) {
+        boolean organizationWide = authentication.getAuthorities().stream()
+                .map(authority -> authority.getAuthority())
+                .anyMatch(authority -> authority.equals("ROLE_ADMIN")
+                        || authority.equals("ROLE_MANAGER"));
+
+        return ResponseEntity.ok(ticketSlaAlertService.findByTicket(
+                ticketId,
+                CurrentUser.getTenantId(jwt),
+                CurrentUser.getUserId(jwt),
+                organizationWide,
+                pageable
         ));
     }
 }

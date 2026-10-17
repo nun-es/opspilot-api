@@ -7,6 +7,7 @@ import com.opspilot.controller.SlaPolicyController;
 import com.opspilot.controller.TeamController;
 import com.opspilot.controller.TeamMemberController;
 import com.opspilot.controller.TicketController;
+import com.opspilot.controller.TicketSlaAlertController;
 import com.opspilot.controller.UserController;
 import com.opspilot.service.AuthService;
 import com.opspilot.service.OrganizationService;
@@ -17,6 +18,7 @@ import com.opspilot.service.TeamService;
 import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketService;
+import com.opspilot.service.TicketSlaAlertService;
 import com.opspilot.service.UserInvitationService;
 import com.opspilot.service.UserService;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -48,7 +51,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         TeamMemberController.class,
         ManagedServiceController.class,
         SlaPolicyController.class,
-        TicketController.class
+        TicketController.class,
+        TicketSlaAlertController.class
 })
 @Import({SecurityConfig.class, OpenApiConfig.class})
 @ImportAutoConfiguration({
@@ -87,6 +91,8 @@ class OpenApiDocumentationTest {
     private TicketHistoryService ticketHistoryService;
     @MockitoBean
     private TicketCommentService ticketCommentService;
+    @MockitoBean
+    private TicketSlaAlertService ticketSlaAlertService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -203,7 +209,33 @@ class OpenApiDocumentationTest {
                         .exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/status'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/assignee'].patch").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/team'].patch").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/team'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-alerts'].get.summary")
+                        .value("List SLA alerts"))
+                .andExpect(jsonPath("$.paths['/api/v1/sla-alerts'].get.security[0].bearerAuth")
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/sla-alerts'].get.parameters[*].name")
+                        .value(hasItems("page", "size", "sort")))
+                .andExpect(jsonPath("$.paths['/api/v1/sla-alerts'].get.responses['403']['$ref']")
+                        .value("#/components/responses/Forbidden"))
+                .andExpect(jsonPath("$.paths['/api/v1/sla-alerts/{alertId}'].get.parameters[0].name")
+                        .value("alertId"))
+                .andExpect(jsonPath("$.paths['/api/v1/sla-alerts/{alertId}'].get.responses['404']['$ref']")
+                        .value("#/components/responses/NotFound"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/sla-alerts'].get.summary")
+                        .value("List ticket SLA alerts"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/sla-alerts'].get.parameters[*].name")
+                        .value(hasItems("ticketId", "page", "size", "sort")))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/sla-alerts'].get.security[0].bearerAuth")
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/sla-alerts'].get.responses['403']['$ref']")
+                        .value("#/components/responses/Forbidden"))
+                .andExpect(jsonPath("$.components.schemas.TicketSlaAlertResponse.description")
+                        .value("Persisted SLA notification for a ticket"))
+                .andExpect(jsonPath("$.components.schemas.TicketSlaAlertResponse.properties.status.enum")
+                        .value(hasItems("PENDING", "DELIVERED", "SKIPPED", "FAILED")))
+                .andExpect(jsonPath("$.components.schemas.TicketSlaAlertResponse.properties.failureReason")
+                        .doesNotExist());
     }
 
     @Test

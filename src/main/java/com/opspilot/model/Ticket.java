@@ -9,6 +9,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
@@ -189,11 +190,17 @@ public class Ticket implements TenantScoped {
     @Column(name = "first_response_due_at")
     private Instant firstResponseDueAt;
 
+    @Column(name = "first_response_warning_at")
+    private Instant firstResponseWarningAt;
+
     @Column(name = "first_response_at")
     private Instant firstResponseAt;
 
     @Column(name = "resolution_due_at")
     private Instant resolutionDueAt;
+
+    @Column(name = "resolution_warning_at")
+    private Instant resolutionWarningAt;
 
     @Column(name = "resolved_at")
     private Instant resolvedAt;
@@ -288,21 +295,38 @@ public class Ticket implements TenantScoped {
 
         if (slaPolicy == null) {
             this.firstResponseDueAt = null;
+            this.firstResponseWarningAt = null;
             this.resolutionDueAt = null;
+            this.resolutionWarningAt = null;
             touch();
             return;
         }
 
         Instant slaStartedAt = Instant.now();
-        this.firstResponseDueAt = slaStartedAt.plus(
-                slaPolicy.getFirstResponseMinutes(),
-                ChronoUnit.MINUTES
-        );
+        if (firstResponseAt == null) {
+            this.firstResponseDueAt = slaStartedAt.plus(
+                    slaPolicy.getFirstResponseMinutes(),
+                    ChronoUnit.MINUTES
+            );
+            this.firstResponseWarningAt = warningAt(
+                    slaStartedAt,
+                    slaPolicy.getFirstResponseMinutes()
+            );
+        }
         this.resolutionDueAt = slaStartedAt.plus(
                 slaPolicy.getResolutionMinutes(),
                 ChronoUnit.MINUTES
         );
+        this.resolutionWarningAt = warningAt(
+                slaStartedAt,
+                slaPolicy.getResolutionMinutes()
+        );
         touch();
+    }
+
+    private Instant warningAt(Instant startedAt, int durationMinutes) {
+        Duration duration = Duration.ofMinutes(durationMinutes);
+        return startedAt.plus(duration.multipliedBy(4).dividedBy(5));
     }
 
     public void changePriority(TicketPriority priority) {

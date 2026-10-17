@@ -1,13 +1,18 @@
 package com.opspilot.mail;
 
+import com.opspilot.model.TicketSlaAlert;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
+
+import java.time.Instant;
+import java.util.UUID;
 
 @Service
 public class EmailService {
@@ -149,4 +154,54 @@ public class EmailService {
             );
         }
     }
+
+
+    public void sendSlaAlert(
+            String email,
+            String recipientName,
+            UUID ticketId,
+            String ticketTitle,
+            TicketSlaAlert.Kind kind,
+            Instant dueAt
+    ) {
+        boolean warning = kind.name().endsWith("_WARNING");
+
+        String subject = warning
+                ? "[OpsPilot] SLA próximo do vencimento"
+                : "[OpsPilot] SLA violado - Escalonamento";
+
+        String message = """
+                Olá, %s!
+
+                %s
+
+                Ticket: %s
+                Título: %s
+                Tipo de alerta: %s
+                Prazo do SLA (UTC): %s
+
+                Acesse o OpsPilot para acompanhar o ticket.
+
+                Equipe OpsPilot
+                """.formatted(
+                recipientName,
+                warning
+                        ? "O prazo de um ticket está próximo do vencimento."
+                        : "O SLA de um ticket foi violado e requer atenção.",
+                ticketId,
+                ticketTitle,
+                kind.name(),
+                dueAt
+        );
+
+        SimpleMailMessage mail = new SimpleMailMessage();
+
+        mail.setFrom(from);
+        mail.setTo(email);
+        mail.setSubject(subject);
+        mail.setText(message);
+
+        mailSender.send(mail);
+    }
+
 }

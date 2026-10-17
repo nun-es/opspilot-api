@@ -40,6 +40,15 @@ spring:
             enable: true
 
 app:
+  sla:
+    monitor-interval-ms: ${SLA_MONITOR_INTERVAL_MS:60000}
+    publish-interval-ms: ${SLA_PUBLISH_INTERVAL_MS:30000}
+    publisher-confirm-timeout: ${SLA_PUBLISHER_CONFIRM_TIMEOUT:5s}
+    retry:
+      max-attempts: ${SLA_RETRY_MAX_ATTEMPTS:3}
+      initial-interval: ${SLA_RETRY_INITIAL_INTERVAL:1s}
+      multiplier: ${SLA_RETRY_MULTIPLIER:2.0}
+      max-interval: ${SLA_RETRY_MAX_INTERVAL:10s}
   embedding:
     retry:
       max-attempts: ${EMBEDDING_RETRY_MAX_ATTEMPTS:3}

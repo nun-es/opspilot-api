@@ -6,6 +6,7 @@ import com.opspilot.messaging.config.RabbitConfig;
 import com.opspilot.messaging.consumer.TicketResolvedConsumer;
 import com.opspilot.messaging.event.TicketResolvedEvent;
 import com.opspilot.messaging.recovery.TicketAiDeadLetterRecoverer;
+import com.opspilot.messaging.recovery.SlaAlertDeadLetterRecoverer;
 import com.opspilot.service.TicketSolutionEmbeddingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
@@ -63,6 +64,11 @@ class TicketEmbeddingRabbitIntegrationTest {
         @Bean
         TicketAiDeadLetterRecoverer ticketAiDeadLetterRecoverer() {
             return mock(TicketAiDeadLetterRecoverer.class);
+        }
+
+        @Bean
+        SlaAlertDeadLetterRecoverer slaAlertDeadLetterRecoverer() {
+            return mock(SlaAlertDeadLetterRecoverer.class);
         }
     }
 

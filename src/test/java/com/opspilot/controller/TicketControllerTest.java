@@ -19,6 +19,7 @@ import com.opspilot.exception.InvalidTicketStateException;
 import com.opspilot.service.TicketHistoryService;
 import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketService;
+import com.opspilot.service.TicketSlaAlertService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -39,6 +40,8 @@ import java.util.UUID;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -62,6 +65,8 @@ class TicketControllerTest {
     private TicketHistoryService ticketHistoryService;
     @MockitoBean
     private TicketCommentService ticketCommentService;
+    @MockitoBean
+    private TicketSlaAlertService ticketSlaAlertService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -556,6 +561,31 @@ class TicketControllerTest {
                 .andExpect(jsonPath("$[0].createdAt").value(now.toString()));
 
         verify(ticketCommentService).findAllByTicket(ticketId, tenantId);
+    }
+
+    @Test
+    void shouldScopeTicketSlaAlertsForAgent() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID agentId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/v1/tickets/{ticketId}/sla-alerts", ticketId)
+                        .with(authenticatedJwt(tenantId, agentId, "AGENT")))
+                .andExpect(status().isOk());
+
+        verify(ticketSlaAlertService).findByTicket(
+                eq(ticketId), eq(tenantId), eq(agentId), eq(false), any());
+    }
+
+    @Test
+    void shouldForbidCustomerFromTicketSlaAlerts() throws Exception {
+        mockMvc.perform(get("/api/v1/tickets/{ticketId}/sla-alerts", UUID.randomUUID())
+                        .with(authenticatedJwt(
+                                UUID.randomUUID(), UUID.randomUUID(), "CUSTOMER")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        verifyNoInteractions(ticketSlaAlertService);
     }
 
     private RequestPostProcessor authenticatedJwt(
