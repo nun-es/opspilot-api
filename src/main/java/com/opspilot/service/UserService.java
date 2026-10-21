@@ -20,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
+import java.util.List;
 
 @Service
 public class UserService {
@@ -61,5 +62,16 @@ public class UserService {
 
         return userMapper.toResponse(userCreated);
 
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public List<UserResponse> findAllByTenant(UUID tenantId) {
+        tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new IllegalStateException("Tenant not found"));
+
+        return userMapper.toResponseList(
+                userRepository.findAllByTenantIdOrderByNameAsc(tenantId)
+        );
     }
 }

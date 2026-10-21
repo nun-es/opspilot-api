@@ -25,6 +25,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -171,6 +172,24 @@ class UserServiceTest {
 
         assertEquals("broker unavailable", exception.getMessage());
         verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void shouldListUsersUsingOnlyTheAuthenticatedTenant() {
+        UUID tenantId = UUID.randomUUID();
+        UUID anotherTenantId = UUID.randomUUID();
+        User tenantUser = mock(User.class);
+        UserResponse expected = new UserResponse(
+                UUID.randomUUID(), "Tenant User", "user@tenant.com", UserStatus.ACTIVE, Instant.now(), Instant.now()
+        );
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant(tenantId)));
+        when(userRepository.findAllByTenantIdOrderByNameAsc(tenantId)).thenReturn(List.of(tenantUser));
+        when(userMapper.toResponseList(List.of(tenantUser))).thenReturn(List.of(expected));
+
+        assertEquals(List.of(expected), userService.findAllByTenant(tenantId));
+
+        verify(userRepository).findAllByTenantIdOrderByNameAsc(tenantId);
+        verify(userRepository, never()).findAllByTenantIdOrderByNameAsc(anotherTenantId);
     }
 
     private void stubTenantRoleAndUserPersistence(UUID tenantId) {

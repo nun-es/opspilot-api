@@ -29,12 +29,14 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -128,6 +130,39 @@ class UserControllerTest {
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(tenantRepository, userRepository, invitationService, invitationProducer);
+    }
+
+    @Test
+    void shouldListOnlyUsersFromTenantClaimWhenCallerIsAdmin() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UserResponse response = new UserResponse(
+                UUID.randomUUID(), "Tenant User", "user@tenant.com", UserStatus.ACTIVE, Instant.now(), Instant.now()
+        );
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(mock(Tenant.class)));
+        when(userRepository.findAllByTenantIdOrderByNameAsc(tenantId)).thenReturn(List.of(mock(com.opspilot.model.User.class)));
+        when(userMapper.toResponseList(anyList())).thenReturn(List.of(response));
+
+        mockMvc.perform(get("/api/v1/users")
+                        .with(jwt()
+                                .jwt(token -> token.claim("tenantId", tenantId.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Tenant User"))
+                .andExpect(jsonPath("$[0].email").value("user@tenant.com"))
+                .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+
+        verify(userRepository).findAllByTenantIdOrderByNameAsc(tenantId);
+    }
+
+    @Test
+    void shouldForbidUserListingForNonAdminRoles() throws Exception {
+        mockMvc.perform(get("/api/v1/users")
+                        .with(jwt()
+                                .jwt(token -> token.claim("tenantId", UUID.randomUUID().toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_MANAGER"))))
+                .andExpect(status().isForbidden());
+
+        verify(userRepository, never()).findAllByTenantIdOrderByNameAsc(any());
     }
 
     private UserRequest validRequest() {
