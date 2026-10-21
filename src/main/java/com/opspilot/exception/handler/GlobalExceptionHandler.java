@@ -18,6 +18,7 @@ import com.opspilot.exception.TenantNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.exception.TicketSlaAlertNotFoundException;
 import com.opspilot.exception.UserNotFoundException;
+import com.opspilot.exception.InvalidProfilePasswordException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -53,6 +54,11 @@ public class GlobalExceptionHandler {
 
     private static final Logger log =
             LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(InvalidProfilePasswordException.class)
+    public ProblemDetail handleInvalidProfilePassword(InvalidProfilePasswordException exception) {
+        return buildProblem(HttpStatus.BAD_REQUEST, "Invalid password change", exception.getMessage(), "INVALID_PASSWORD_CHANGE");
+    }
 
     @ExceptionHandler(OrganizationAlreadyExistsException.class)
     public ProblemDetail handleOrganizationAlreadyExists(

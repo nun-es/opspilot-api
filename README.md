@@ -193,6 +193,8 @@ O documento OpenAPI em JSON pode ser consultado em:
 
 Os endpoints públicos permitem criar uma organização, autenticar e ativar uma conta. Para os demais endpoints, obtenha o JWT em `POST /api/v1/auth/login` e use `Authorization: Bearer <token>` ou o botão **Authorize** no Swagger UI.
 
+O perfil da conta autenticada é consultado em `GET /api/v1/auth/me`. O usuário pode alterar apenas seu nome em `PATCH /api/v1/users/me` e trocar a própria senha em `POST /api/v1/users/me/change-password`, informando a senha atual. Após trocar a senha, o frontend encerra a sessão e solicita novo login. Como os JWTs são stateless e não há revogação nesta etapa, tokens emitidos anteriormente podem continuar válidos até sua expiração.
+
 ## Integração contínua
 
 O workflow **Backend CI** é executado em pushes para `main` e em pull requests destinados a `main`. Em um runner Ubuntu, ele:

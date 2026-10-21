@@ -1,8 +1,12 @@
 package com.opspilot.controller;
 
 import com.opspilot.dto.request.UserRequest;
+import com.opspilot.dto.request.UpdateProfileRequest;
+import com.opspilot.dto.request.ChangePasswordRequest;
 import com.opspilot.dto.response.UserResponse;
+import com.opspilot.dto.response.MeResponse;
 import com.opspilot.security.CurrentUser;
+import com.opspilot.service.ProfileService;
 import com.opspilot.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -15,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,9 +36,27 @@ import java.util.UUID;
 public class UserController {
 
     private final UserService userService;
+    private final ProfileService profileService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, ProfileService profileService) {
         this.userService = userService;
+        this.profileService = profileService;
+    }
+
+    @PatchMapping("/me")
+    @Operation(summary = "Update own profile name")
+    public ResponseEntity<MeResponse> updateProfile(@Valid @RequestBody UpdateProfileRequest request,
+                                                      @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(profileService.updateName(CurrentUser.getUserId(jwt), CurrentUser.getTenantId(jwt), request.name()));
+    }
+
+    @PostMapping("/me/change-password")
+    @Operation(summary = "Change own password")
+    public ResponseEntity<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request,
+                                               @AuthenticationPrincipal Jwt jwt) {
+        profileService.changePassword(CurrentUser.getUserId(jwt), CurrentUser.getTenantId(jwt),
+                request.currentPassword(), request.newPassword());
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping

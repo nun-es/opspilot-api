@@ -120,4 +120,14 @@ public class User implements TenantScoped {
         this.passwordHash = passwordHash;
         this.status = UserStatus.ACTIVE;
     }
+
+    public void rename(String name) {
+        this.name = name;
+        this.updatedAt = Instant.now();
+    }
+
+    public void changePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.updatedAt = Instant.now();
+    }
 }
