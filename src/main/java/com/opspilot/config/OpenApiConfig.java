@@ -51,6 +51,7 @@ public class OpenApiConfig {
                         new Tag().name("Team Members").description("Team membership management"),
                         new Tag().name("Managed Services").description("Organization managed service management"),
                         new Tag().name("SLA Policies").description("Organization SLA policy management"),
+                        new Tag().name("Dashboard").description("Tenant-scoped management indicators for tickets and SLAs"),
                         new Tag().name("Tickets").description("Organization ticket management")
                 ));
     }
