@@ -11,6 +11,7 @@ import com.opspilot.model.User;
 import com.opspilot.repository.TicketCommentRepository;
 import com.opspilot.repository.TicketRepository;
 import com.opspilot.repository.UserRepository;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +39,7 @@ public class TicketCommentService {
     }
 
     @Transactional
+    @PreAuthorize("!#request.internal() or hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public TicketCommentResponse create(
             UUID ticketId,
             UUID tenantId,
@@ -66,15 +68,23 @@ public class TicketCommentService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("!#includeInternal or hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public List<TicketCommentResponse> findAllByTicket(
             UUID ticketId,
-            UUID tenantId
+            UUID tenantId,
+            boolean includeInternal
     ) {
         findTicketByIdAndTenant(ticketId, tenantId);
 
         return ticketCommentMapper.toResponseList(
-                ticketCommentRepository
+                includeInternal
+                        ? ticketCommentRepository
                         .findAllByTicketIdAndTenant_IdOrderByCreatedAtAsc(
+                                ticketId,
+                                tenantId
+                        )
+                        : ticketCommentRepository
+                        .findAllByTicketIdAndTenant_IdAndInternalFalseOrderByCreatedAtAsc(
                                 ticketId,
                                 tenantId
                         )

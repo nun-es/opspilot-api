@@ -60,6 +60,7 @@ class TicketSlaAlertControllerTest {
                         .with(authenticatedJwt(tenantId, userId, role)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(response.id().toString()))
+                .andExpect(jsonPath("$.content[0].recipientName").value("Operations Manager"))
                 .andExpect(jsonPath("$.content[0].failureReason").doesNotExist());
 
         verify(ticketSlaAlertService).findAll(
@@ -124,6 +125,7 @@ class TicketSlaAlertControllerTest {
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 UUID.randomUUID(),
+                "Operations Manager",
                 TicketSlaAlert.Kind.RESOLUTION_BREACH,
                 TicketSlaAlert.Status.FAILED,
                 now.minusSeconds(60),

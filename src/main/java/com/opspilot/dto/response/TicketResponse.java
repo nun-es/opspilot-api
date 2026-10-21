@@ -21,8 +21,10 @@ public record TicketResponse(
         UUID teamId,
         UUID slaPolicyId,
         Instant firstResponseDueAt,
+        Instant firstResponseWarningAt,
         Instant firstResponseAt,
         Instant resolutionDueAt,
+        Instant resolutionWarningAt,
         Instant resolvedAt,
         @Schema(
                 description = "Description of the applied resolution; null while unresolved",

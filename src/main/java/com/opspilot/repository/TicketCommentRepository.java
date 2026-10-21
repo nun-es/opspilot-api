@@ -14,4 +14,10 @@ public interface TicketCommentRepository extends JpaRepository<TicketComment, UU
             UUID ticketId,
             UUID tenantId
     );
+
+    @EntityGraph(attributePaths = "author")
+    List<TicketComment> findAllByTicketIdAndTenant_IdAndInternalFalseOrderByCreatedAtAsc(
+            UUID ticketId,
+            UUID tenantId
+    );
 }

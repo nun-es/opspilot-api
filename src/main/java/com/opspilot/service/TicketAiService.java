@@ -13,6 +13,7 @@ import com.opspilot.mapper.TicketAiAnalysisMapper;
 import com.opspilot.model.TicketAiAnalysis;
 import com.opspilot.repository.TicketAiAnalysisRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -108,6 +109,7 @@ public class TicketAiService {
     }
 
     @Transactional
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public TicketResponse acceptSuggestion(UUID ticketId, UUID tenantId, UUID userId) {
         TicketAiAnalysis analysis = ticketAiAnalysisRepository
                 .findByTicketIdAndTenantId(ticketId, tenantId)
@@ -144,6 +146,7 @@ public class TicketAiService {
     }
 
     @Transactional
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public TicketAiAnalysisResponse rejectSuggestion(UUID ticketId, UUID tenantId) {
         TicketAiAnalysis analysis = ticketAiAnalysisRepository
                 .findByTicketIdAndTenantId(ticketId, tenantId)

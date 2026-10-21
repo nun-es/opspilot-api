@@ -123,6 +123,7 @@ public class TicketController {
     }
 
     @PostMapping("/{ticketId}/comments")
+    @PreAuthorize("!#request.internal() or hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     @Operation(summary = "Add ticket comment")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Ticket comment added"),
@@ -157,11 +158,13 @@ public class TicketController {
     })
     public ResponseEntity<List<TicketCommentResponse>> findComments(
             @Parameter(description = "Ticket identifier") @PathVariable UUID ticketId,
-            @AuthenticationPrincipal Jwt jwt
+            @AuthenticationPrincipal Jwt jwt,
+            Authentication authentication
     ) {
         return ResponseEntity.ok(ticketCommentService.findAllByTicket(
                 ticketId,
-                CurrentUser.getTenantId(jwt)
+                CurrentUser.getTenantId(jwt),
+                canViewInternalComments(authentication)
         ));
     }
 
@@ -332,10 +335,7 @@ public class TicketController {
                     direction = Sort.Direction.DESC
             ) Pageable pageable
     ) {
-        boolean organizationWide = authentication.getAuthorities().stream()
-                .map(authority -> authority.getAuthority())
-                .anyMatch(authority -> authority.equals("ROLE_ADMIN")
-                        || authority.equals("ROLE_MANAGER"));
+        boolean organizationWide = hasAnyRole(authentication, "ROLE_ADMIN", "ROLE_MANAGER");
 
         return ResponseEntity.ok(ticketSlaAlertService.findByTicket(
                 ticketId,
@@ -344,5 +344,16 @@ public class TicketController {
                 organizationWide,
                 pageable
         ));
+    }
+
+    private boolean canViewInternalComments(Authentication authentication) {
+        return hasAnyRole(authentication, "ROLE_ADMIN", "ROLE_MANAGER", "ROLE_AGENT");
+    }
+
+    private boolean hasAnyRole(Authentication authentication, String... roles) {
+        List<String> allowedRoles = List.of(roles);
+        return authentication.getAuthorities().stream()
+                .map(authority -> authority.getAuthority())
+                .anyMatch(allowedRoles::contains);
     }
 }

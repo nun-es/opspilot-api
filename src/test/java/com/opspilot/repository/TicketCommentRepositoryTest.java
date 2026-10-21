@@ -87,5 +87,12 @@ class TicketCommentRepositoryTest extends PostgresIntegrationTest {
                         UUID.randomUUID()
                 )
                 .isEmpty());
+        List<TicketComment> publicComments = ticketCommentRepository
+                .findAllByTicketIdAndTenant_IdAndInternalFalseOrderByCreatedAtAsc(
+                        ticket.getId(),
+                        tenant.getId()
+                );
+        assertEquals(1, publicComments.size());
+        assertEquals("First comment", publicComments.getFirst().getContent());
     }
 }

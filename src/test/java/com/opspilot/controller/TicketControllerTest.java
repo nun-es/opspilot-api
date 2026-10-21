@@ -95,8 +95,10 @@ class TicketControllerTest {
                 teamId,
                 slaPolicyId,
                 now.plusSeconds(1800),
+                now.plusSeconds(900),
                 null,
                 now.plusSeconds(14400),
+                now.plusSeconds(7200),
                 null,
                 null,
                 null,
@@ -115,6 +117,8 @@ class TicketControllerTest {
                 .andExpect(jsonPath("$.requesterId").value(requesterId.toString()))
                 .andExpect(jsonPath("$.teamId").value(teamId.toString()))
                 .andExpect(jsonPath("$.slaPolicyId").value(slaPolicyId.toString()))
+                .andExpect(jsonPath("$.firstResponseWarningAt").value(now.plusSeconds(900).toString()))
+                .andExpect(jsonPath("$.resolutionWarningAt").value(now.plusSeconds(7200).toString()))
                 .andExpect(jsonPath("$.type").value("INCIDENT"))
                 .andExpect(jsonPath("$.priority").value("HIGH"))
                 .andExpect(jsonPath("$.status").value("OPEN"));
@@ -534,6 +538,48 @@ class TicketControllerTest {
     }
 
     @Test
+    void shouldAllowCustomerToCreatePublicComment() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketCommentRequest request = new TicketCommentRequest("Public update", false);
+        Instant now = Instant.now();
+        when(ticketCommentService.create(ticketId, tenantId, customerId, request))
+                .thenReturn(new TicketCommentResponse(
+                        UUID.randomUUID(), customerId, "Customer", request.content(), false, now, now));
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/comments", ticketId)
+                        .with(authenticatedJwt(tenantId, customerId, "CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.internal").value(false));
+
+        verify(ticketCommentService).create(ticketId, tenantId, customerId, request);
+    }
+
+    @Test
+    void shouldAllowInternalRoleToCreateInternalComment() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID managerId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketCommentRequest request = new TicketCommentRequest("Internal note", true);
+        Instant now = Instant.now();
+        when(ticketCommentService.create(ticketId, tenantId, managerId, request))
+                .thenReturn(new TicketCommentResponse(
+                        UUID.randomUUID(), managerId, "Manager", request.content(), true, now, now));
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/comments", ticketId)
+                        .with(authenticatedJwt(tenantId, managerId, "MANAGER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.internal").value(true));
+
+        verify(ticketCommentService).create(ticketId, tenantId, managerId, request);
+    }
+
+    @Test
     void shouldListTicketCommentsInsideJwtTenant() throws Exception {
         UUID tenantId = UUID.randomUUID();
         UUID authorId = UUID.randomUUID();
@@ -549,7 +595,7 @@ class TicketControllerTest {
                 now,
                 now
         );
-        when(ticketCommentService.findAllByTicket(ticketId, tenantId))
+        when(ticketCommentService.findAllByTicket(ticketId, tenantId, false))
                 .thenReturn(List.of(response));
 
         mockMvc.perform(get("/api/v1/tickets/{ticketId}/comments", ticketId)
@@ -560,7 +606,40 @@ class TicketControllerTest {
                 .andExpect(jsonPath("$[0].content").value(response.content()))
                 .andExpect(jsonPath("$[0].createdAt").value(now.toString()));
 
-        verify(ticketCommentService).findAllByTicket(ticketId, tenantId);
+        verify(ticketCommentService).findAllByTicket(ticketId, tenantId, false);
+    }
+
+    @Test
+    void shouldAllowInternalRolesToListInternalTicketComments() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID agentId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/v1/tickets/{ticketId}/comments", ticketId)
+                        .with(authenticatedJwt(tenantId, agentId, "AGENT")))
+                .andExpect(status().isOk());
+
+        verify(ticketCommentService).findAllByTicket(ticketId, tenantId, true);
+    }
+
+    @Test
+    void shouldForbidCustomerFromCreatingInternalComment() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/comments", UUID.randomUUID())
+                        .with(authenticatedJwt(tenantId, customerId, "CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "content": "Private note",
+                                  "internal": true
+                                }
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        verifyNoInteractions(ticketCommentService);
     }
 
     @Test
@@ -631,8 +710,10 @@ class TicketControllerTest {
                 teamId,
                 UUID.randomUUID(),
                 now.plusSeconds(1800),
+                now.plusSeconds(900),
                 null,
                 now.plusSeconds(14400),
+                now.plusSeconds(7200),
                 status == TicketStatus.RESOLVED ? now : null,
                 status == TicketStatus.RESOLVED || status == TicketStatus.CLOSED
                         ? "Restarted the payment worker"

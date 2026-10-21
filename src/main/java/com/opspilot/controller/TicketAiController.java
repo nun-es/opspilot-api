@@ -5,6 +5,7 @@ import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.security.CurrentUser;
 import com.opspilot.service.TicketAiService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -30,6 +31,7 @@ public class TicketAiController {
     }
 
     @PostMapping("/accept")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public ResponseEntity<TicketResponse> acceptSuggestion(@PathVariable UUID ticketId, @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(ticketAiService.acceptSuggestion(
                 ticketId,
@@ -38,6 +40,7 @@ public class TicketAiController {
     }
 
     @PostMapping("/reject")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public ResponseEntity<TicketAiAnalysisResponse> rejectSuggestion(@PathVariable UUID ticketId, @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(ticketAiService.rejectSuggestion(ticketId, CurrentUser.getTenantId(jwt)));
     }

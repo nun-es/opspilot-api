@@ -129,7 +129,7 @@ class TicketCommentServiceTest {
     }
 
     @Test
-    void shouldListCommentsOnlyAfterValidatingTicketTenant() {
+    void shouldListInternalCommentsOnlyAfterValidatingTicketTenant() {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = mock(Ticket.class);
@@ -147,11 +147,43 @@ class TicketCommentServiceTest {
 
         List<TicketCommentResponse> actual = ticketCommentService.findAllByTicket(
                 ticketId,
-                tenantId
+                tenantId,
+                true
         );
 
         assertSame(expected, actual);
         verify(ticketCommentRepository)
+                .findAllByTicketIdAndTenant_IdOrderByCreatedAtAsc(ticketId, tenantId);
+    }
+
+    @Test
+    void shouldListOnlyPublicCommentsWhenInternalAccessIsDisabled() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        List<TicketComment> comments = List.of(mock(TicketComment.class));
+        List<TicketCommentResponse> expected = List.of(response(
+                UUID.randomUUID(),
+                new TicketCommentRequest("Public comment", false)
+        ));
+        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(mock(Ticket.class)));
+        when(ticketCommentRepository
+                .findAllByTicketIdAndTenant_IdAndInternalFalseOrderByCreatedAtAsc(
+                        ticketId, tenantId))
+                .thenReturn(comments);
+        when(ticketCommentMapper.toResponseList(comments)).thenReturn(expected);
+
+        List<TicketCommentResponse> actual = ticketCommentService.findAllByTicket(
+                ticketId,
+                tenantId,
+                false
+        );
+
+        assertSame(expected, actual);
+        verify(ticketCommentRepository)
+                .findAllByTicketIdAndTenant_IdAndInternalFalseOrderByCreatedAtAsc(
+                        ticketId, tenantId);
+        verify(ticketCommentRepository, never())
                 .findAllByTicketIdAndTenant_IdOrderByCreatedAtAsc(ticketId, tenantId);
     }
 
@@ -164,7 +196,7 @@ class TicketCommentServiceTest {
 
         assertThrows(
                 TicketNotFoundException.class,
-                () -> ticketCommentService.findAllByTicket(ticketId, tenantId)
+                () -> ticketCommentService.findAllByTicket(ticketId, tenantId, false)
         );
 
         verifyNoInteractions(ticketCommentRepository, ticketCommentMapper);

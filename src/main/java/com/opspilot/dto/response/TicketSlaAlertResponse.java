@@ -12,6 +12,7 @@ public record TicketSlaAlertResponse(
         @Schema(description = "SLA alert identifier") UUID id,
         @Schema(description = "Ticket identifier") UUID ticketId,
         @Schema(description = "Current notification recipient identifier") UUID recipientUserId,
+        @Schema(description = "Current notification recipient name") String recipientName,
         @Schema(description = "SLA obligation and alert stage") Kind kind,
         @Schema(description = "Notification processing status") Status status,
         @Schema(description = "SLA deadline", format = "date-time") Instant dueAt,
