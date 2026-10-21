@@ -1,6 +1,7 @@
 package com.opspilot.config;
 
 import com.opspilot.controller.AuthController;
+import com.opspilot.controller.DashboardController;
 import com.opspilot.controller.OrganizationController;
 import com.opspilot.controller.ManagedServiceController;
 import com.opspilot.controller.SlaPolicyController;
@@ -10,6 +11,7 @@ import com.opspilot.controller.TicketController;
 import com.opspilot.controller.TicketSlaAlertController;
 import com.opspilot.controller.UserController;
 import com.opspilot.service.AuthService;
+import com.opspilot.service.DashboardService;
 import com.opspilot.service.OrganizationService;
 import com.opspilot.service.ManagedServiceService;
 import com.opspilot.service.SlaPolicyService;
@@ -52,7 +54,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ManagedServiceController.class,
         SlaPolicyController.class,
         TicketController.class,
-        TicketSlaAlertController.class
+        TicketSlaAlertController.class,
+        DashboardController.class
 })
 @Import({SecurityConfig.class, OpenApiConfig.class})
 @ImportAutoConfiguration({
@@ -93,6 +96,8 @@ class OpenApiDocumentationTest {
     private TicketCommentService ticketCommentService;
     @MockitoBean
     private TicketSlaAlertService ticketSlaAlertService;
+    @MockitoBean
+    private DashboardService dashboardService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -230,6 +235,46 @@ class OpenApiDocumentationTest {
                         .isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/sla-alerts'].get.responses['403']['$ref']")
                         .value("#/components/responses/Forbidden"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.summary")
+                        .value("Get the ticket overview"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.security[0].bearerAuth")
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.parameters[*].name")
+                        .value(hasItems("from", "to", "teamId", "priority")))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.parameters[?(@.name == 'from')].schema.format")
+                        .value("date"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.responses['200'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/DashboardOverviewResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.responses['400'].description")
+                        .value("Invalid date range or query parameter"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.responses['401']['$ref']")
+                        .value("#/components/responses/Unauthorized"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.responses['403']['$ref']")
+                        .value("#/components/responses/Forbidden"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/overview'].get.responses['404']['$ref']")
+                        .value("#/components/responses/NotFound"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/sla'].get.summary")
+                        .value("Get SLA compliance indicators"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/sla'].get.parameters[*].name")
+                        .value(hasItems("from", "to", "teamId", "priority")))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/sla'].get.responses['200'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/DashboardSlaResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/teams'].get.summary")
+                        .value("Get team performance indicators"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/teams'].get.responses['200'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/DashboardTeamsResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/trends'].get.summary")
+                        .value("Get daily ticket trends"))
+                .andExpect(jsonPath("$.paths['/api/v1/dashboard/trends'].get.responses['200'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/DashboardTrendsResponse"))
+                .andExpect(jsonPath("$.components.schemas.DashboardOverviewResponse.properties.resolutionSlaCompliancePercent.description")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.DashboardSlaResponse.properties.firstResponseCompliancePercent.description")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.TeamMetrics.properties.teamId.description")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.DailyTrend.properties.day.format")
+                        .value("date"))
                 .andExpect(jsonPath("$.components.schemas.TicketSlaAlertResponse.description")
                         .value("Persisted SLA notification for a ticket"))
                 .andExpect(jsonPath("$.components.schemas.TicketSlaAlertResponse.properties.status.enum")
