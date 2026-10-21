@@ -54,6 +54,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
@@ -148,8 +150,8 @@ class SlaEscalationEndToEndIntegrationTest {
         assertEquals("[OpsPilot] SLA próximo do vencimento", warningEmail.getSubject());
         String warningBody = (String) warningEmail.getContent();
         assertTrue(warningBody.contains(fixture.ticketId().toString()));
-        assertTrue(warningBody.contains("RESOLUTION_WARNING"));
-        assertTrue(warningBody.contains(alert.getDueAt().toString()));
+        assertTrue(warningBody.contains("Resolução"));
+        assertTrue(warningBody.contains(formatDueAt(alert.getDueAt())));
 
         rabbitTemplate.convertAndSend(
                 RabbitConfig.OPSPILOT_EXCHANGE,
@@ -197,8 +199,8 @@ class SlaEscalationEndToEndIntegrationTest {
         assertEquals("[OpsPilot] SLA violado - Escalonamento", breachEmail.getSubject());
         String breachBody = (String) breachEmail.getContent();
         assertTrue(breachBody.contains(breachFixture.ticketId().toString()));
-        assertTrue(breachBody.contains("RESOLUTION_BREACH"));
-        assertTrue(breachBody.contains(breachAlert.getDueAt().toString()));
+        assertTrue(breachBody.contains("Resolução"));
+        assertTrue(breachBody.contains(formatDueAt(breachAlert.getDueAt())));
     }
 
     private Fixture createFixture(boolean breached) {
@@ -257,6 +259,12 @@ class SlaEscalationEndToEndIntegrationTest {
                 jakarta.mail.Session.getInstance(new Properties()),
                 new ByteArrayInputStream(message.content().getBytes(StandardCharsets.UTF_8))
         );
+    }
+
+    private String formatDueAt(Instant dueAt) {
+        return DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm")
+                .withZone(ZoneId.of("America/Sao_Paulo"))
+                .format(dueAt);
     }
 
     private TicketSlaAlert awaitStatus(

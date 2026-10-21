@@ -7,11 +7,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.SimpleMailMessage;
 import com.opspilot.model.TicketSlaAlert;
 
 import java.util.Properties;
@@ -66,20 +64,23 @@ class EmailServiceTest {
     }
 
     @Test
-    void shouldBuildSlaAlertWithoutSendingRealEmail() {
+    void shouldBuildHtmlSlaAlertWithoutSendingRealEmail() throws Exception {
+        UUID ticketId = UUID.randomUUID();
         emailService.sendSlaAlert(
-                "owner@example.com", "Owner", UUID.randomUUID(),
+                "owner@example.com", "Owner", ticketId,
                 "Database unavailable", TicketSlaAlert.Kind.RESOLUTION_BREACH,
                 Instant.parse("2026-10-17T15:00:00Z")
         );
+        message.saveChanges();
 
-        ArgumentCaptor<SimpleMailMessage> captor =
-                ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(captor.capture());
-        SimpleMailMessage sent = captor.getValue();
-        assertArrayEquals(new String[]{"owner@example.com"}, sent.getTo());
-        assertEquals("[OpsPilot] SLA violado - Escalonamento", sent.getSubject());
-        assertTrue(sent.getText().contains("RESOLUTION_BREACH"));
-        assertTrue(sent.getText().contains("2026-10-17T15:00:00Z"));
+        verify(mailSender).send(message);
+        assertEquals("owner@example.com", message.getRecipients(Message.RecipientType.TO)[0].toString());
+        assertEquals("[OpsPilot] SLA violado - Escalonamento", message.getSubject());
+        assertTrue(message.getContentType().startsWith("text/html"));
+        String html = (String) message.getContent();
+        assertTrue(html.contains(ticketId.toString()));
+        assertTrue(html.contains("Database unavailable"));
+        assertTrue(html.contains("Resolução"));
+        assertTrue(html.contains("17/10/2026 às 12:00"));
     }
 }
