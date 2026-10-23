@@ -33,7 +33,7 @@ public class Tenant {
     @Column(name = "name", nullable = false, length = 150)
     private String name;
 
-    @Column(name = "slug", nullable = false, length = 100)
+    @Column(name = "slug", nullable = false, updatable = false, length = 100)
     private String slug;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -45,6 +45,13 @@ public class Tenant {
     public Tenant(String name, String slug) {
         this.name = name;
         this.slug = slug;
+    }
+
+    public void rename(String name) {
+        if (name == null || name.isBlank() || name.length() > 150) {
+            throw new IllegalArgumentException("Organization name must contain 1 to 150 characters");
+        }
+        this.name = name.trim();
     }
 
     @PrePersist

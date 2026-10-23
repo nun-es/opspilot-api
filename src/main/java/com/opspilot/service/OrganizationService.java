@@ -1,11 +1,15 @@
 package com.opspilot.service;
 
 import com.opspilot.dto.request.CreateOrganizationRequest;
+import com.opspilot.dto.request.UpdateOrganizationRequest;
 import com.opspilot.dto.response.CreateOrganizationResponse;
+import com.opspilot.dto.response.TenantResponse;
 import com.opspilot.enums.RoleName;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.exception.OrganizationAlreadyExistsException;
+import com.opspilot.exception.TenantNotFoundException;
 import com.opspilot.mapper.OrganizationMapper;
+import com.opspilot.mapper.TenantMapper;
 import com.opspilot.model.Role;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
@@ -20,10 +24,13 @@ import jakarta.transaction.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.UUID;
+
 @Service
 public class OrganizationService {
 
     private final OrganizationMapper organizationMapper;
+    private final TenantMapper tenantMapper;
     private final UserRepository userRepository;
     private final TenantRepository tenantRepository;
     private final RoleRepository roleRepository;
@@ -31,12 +38,14 @@ public class OrganizationService {
     private final PasswordEncoder passwordEncoder;
 
     public OrganizationService(OrganizationMapper organizationMapper,
+                               TenantMapper tenantMapper,
                                UserRepository userRepository,
                                TenantRepository tenantRepository,
                                RoleRepository roleRepository,
                                UserRoleRepository userRoleRepository,
                                PasswordEncoder passwordEncoder) {
         this.organizationMapper = organizationMapper;
+        this.tenantMapper = tenantMapper;
         this.userRepository = userRepository;
         this.tenantRepository = tenantRepository;
         this.roleRepository = roleRepository;
@@ -60,6 +69,21 @@ public class OrganizationService {
         userRoleRepository.save(new UserRole(userCreated, adminRole));
 
         return organizationMapper.toResponse(tenantCreated, userCreated);
+    }
+
+    @Transactional
+    public TenantResponse findCurrent(UUID tenantId) {
+        Tenant tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(TenantNotFoundException::new);
+        return tenantMapper.toResponse(tenant);
+    }
+
+    @Transactional
+    public TenantResponse updateCurrent(UUID tenantId, UpdateOrganizationRequest request) {
+        Tenant tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(TenantNotFoundException::new);
+        tenant.rename(request.name());
+        return tenantMapper.toResponse(tenantRepository.saveAndFlush(tenant));
     }
 
 

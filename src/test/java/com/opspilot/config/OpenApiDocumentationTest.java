@@ -23,6 +23,7 @@ import com.opspilot.service.TicketService;
 import com.opspilot.service.TicketSlaAlertService;
 import com.opspilot.service.UserInvitationService;
 import com.opspilot.service.UserService;
+import com.opspilot.service.ProfileService;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.configuration.SpringDocSecurityConfiguration;
@@ -81,6 +82,8 @@ class OpenApiDocumentationTest {
     @MockitoBean
     private UserService userService;
     @MockitoBean
+    private ProfileService profileService;
+    @MockitoBean
     private TeamService teamService;
     @MockitoBean
     private TeamMemberService teamMemberService;
@@ -125,6 +128,10 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/auth/me'].get.security[0].bearerAuth").isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/organizations'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/organizations'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/organizations/me'].get.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/organizations/me'].patch.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/organizations/me'].patch.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/UpdateOrganizationRequest"))
                 .andExpect(jsonPath("$.paths['/api/v1/users'].post.security[0].bearerAuth").isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/users'].get.security[0].bearerAuth").isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/users'].get.responses['200'].content['*/*'].schema.type")

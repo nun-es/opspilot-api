@@ -2,9 +2,12 @@ package com.opspilot.service;
 
 import com.opspilot.dto.request.CreateOrganizationRequest;
 import com.opspilot.dto.response.CreateOrganizationResponse;
+import com.opspilot.dto.request.UpdateOrganizationRequest;
+import com.opspilot.dto.response.TenantResponse;
 import com.opspilot.enums.RoleName;
 import com.opspilot.exception.OrganizationAlreadyExistsException;
 import com.opspilot.mapper.OrganizationMapper;
+import com.opspilot.mapper.TenantMapper;
 import com.opspilot.model.Role;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
@@ -21,6 +24,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
+import java.util.UUID;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,6 +36,9 @@ class OrganizationServiceTest {
 
     @Mock
     private OrganizationMapper organizationMapper;
+
+    @Mock
+    private TenantMapper tenantMapper;
 
     @Mock
     private TenantRepository tenantRepository;
@@ -137,5 +145,32 @@ class OrganizationServiceTest {
                 "Admin role not found",
                 exception.getMessage()
         );
+    }
+
+    @Test
+    void shouldReadAndRenameOnlyJwtTenantWithoutChangingImmutableFields() {
+        UUID tenantId = UUID.randomUUID();
+        UUID otherTenantId = UUID.randomUUID();
+        Tenant tenant = new Tenant("Old name", "fixed-slug");
+        TenantResponse response = new TenantResponse(tenantId, "New name", "fixed-slug", Instant.now(), Instant.now());
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+        when(tenantRepository.saveAndFlush(tenant)).thenReturn(tenant);
+        when(tenantMapper.toResponse(tenant)).thenReturn(response);
+
+        assertSame(response, organizationService.findCurrent(tenantId));
+        assertSame(response, organizationService.updateCurrent(tenantId, new UpdateOrganizationRequest("  New name  ")));
+        assertEquals("New name", tenant.getName());
+        assertEquals("fixed-slug", tenant.getSlug());
+        verify(tenantRepository, never()).findById(otherTenantId);
+        verify(tenantRepository).saveAndFlush(tenant);
+    }
+
+    @Test
+    void shouldRejectUnknownTenant() {
+        UUID tenantId = UUID.randomUUID();
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.empty());
+        assertThrows(com.opspilot.exception.TenantNotFoundException.class,
+                () -> organizationService.updateCurrent(tenantId, new UpdateOrganizationRequest("New name")));
+        verify(tenantRepository, never()).saveAndFlush(any(Tenant.class));
     }
 }
