@@ -10,6 +10,7 @@ import com.opspilot.enums.TicketType;
 import com.opspilot.exception.*;
 import com.opspilot.mapper.TicketMapper;
 import com.opspilot.messaging.event.TicketCreatedEvent;
+import com.opspilot.messaging.event.TicketCorrelationRequestedEvent;
 import com.opspilot.messaging.event.TicketResolvedEvent;
 import com.opspilot.model.*;
 import com.opspilot.repository.*;
@@ -110,6 +111,7 @@ public class TicketService {
                 ticketCreated.getId(),
                 tenantId
         ));
+        requestCorrelation(ticketCreated, tenantId);
 
         return ticketMapper.toResponse(ticketCreated);
     }
@@ -196,6 +198,8 @@ public class TicketService {
             );
         }
 
+        requestCorrelation(ticket, tenantId);
+
         return ticketMapper.toResponse(ticket);
     }
 
@@ -274,6 +278,8 @@ public class TicketService {
                 status.name()
         );
 
+        requestCorrelation(ticket, tenantId);
+
         return ticketMapper.toResponse(ticket);
     }
 
@@ -323,6 +329,7 @@ public class TicketService {
                         ticketId
                 )
         );
+        requestCorrelation(ticket, tenantId);
 
         return ticketMapper.toResponse(ticket);
     }
@@ -442,5 +449,10 @@ public class TicketService {
                         priority
                 )
                 .orElseThrow(SlaPolicyNotFoundException::new);
+    }
+
+    private void requestCorrelation(Ticket ticket, UUID tenantId) {
+        applicationEventPublisher.publishEvent(new TicketCorrelationRequestedEvent(
+                ticket.getId(), tenantId));
     }
 }

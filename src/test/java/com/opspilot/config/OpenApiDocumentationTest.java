@@ -10,6 +10,7 @@ import com.opspilot.controller.TeamMemberController;
 import com.opspilot.controller.TicketController;
 import com.opspilot.controller.TicketSlaAlertController;
 import com.opspilot.controller.UserController;
+import com.opspilot.controller.IncidentController;
 import com.opspilot.service.AuthService;
 import com.opspilot.service.DashboardService;
 import com.opspilot.service.OrganizationService;
@@ -24,6 +25,8 @@ import com.opspilot.service.TicketSlaAlertService;
 import com.opspilot.service.UserInvitationService;
 import com.opspilot.service.UserService;
 import com.opspilot.service.ProfileService;
+import com.opspilot.service.IncidentService;
+import com.opspilot.service.IncidentRealtimeService;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.configuration.SpringDocSecurityConfiguration;
@@ -56,7 +59,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         SlaPolicyController.class,
         TicketController.class,
         TicketSlaAlertController.class,
-        DashboardController.class
+        DashboardController.class,
+        IncidentController.class
 })
 @Import({SecurityConfig.class, OpenApiConfig.class})
 @ImportAutoConfiguration({
@@ -101,6 +105,10 @@ class OpenApiDocumentationTest {
     private TicketSlaAlertService ticketSlaAlertService;
     @MockitoBean
     private DashboardService dashboardService;
+    @MockitoBean
+    private IncidentService incidentService;
+    @MockitoBean
+    private IncidentRealtimeService incidentRealtimeService;
     @MockitoBean
     private UserDetailsService userDetailsService;
     @MockitoBean
@@ -225,6 +233,16 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/status'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/assignee'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/team'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/confirm'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/reject'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/status'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/severity'].patch").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/tickets'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/tickets/{ticketId}'].delete").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/history'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/stream'].get.security[0].bearerAuth").isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/sla-alerts'].get.summary")
                         .value("List SLA alerts"))
                 .andExpect(jsonPath("$.paths['/api/v1/sla-alerts'].get.security[0].bearerAuth")

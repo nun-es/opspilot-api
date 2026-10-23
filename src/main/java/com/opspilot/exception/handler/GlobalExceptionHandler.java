@@ -19,6 +19,9 @@ import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.exception.TicketSlaAlertNotFoundException;
 import com.opspilot.exception.UserNotFoundException;
 import com.opspilot.exception.InvalidProfilePasswordException;
+import com.opspilot.exception.IncidentNotFoundException;
+import com.opspilot.exception.InvalidIncidentStateException;
+import com.opspilot.exception.InvalidIncidentQueryException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -51,6 +54,21 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(IncidentNotFoundException.class)
+    public ProblemDetail handleIncidentNotFound(IncidentNotFoundException exception) {
+        return buildProblem(HttpStatus.NOT_FOUND, "Incident not found", exception.getMessage(), "INCIDENT_NOT_FOUND");
+    }
+
+    @ExceptionHandler(InvalidIncidentStateException.class)
+    public ProblemDetail handleInvalidIncidentState(InvalidIncidentStateException exception) {
+        return buildProblem(HttpStatus.CONFLICT, "Invalid incident state", exception.getMessage(), "INVALID_INCIDENT_STATE");
+    }
+
+    @ExceptionHandler(InvalidIncidentQueryException.class)
+    public ProblemDetail handleInvalidIncidentQuery(InvalidIncidentQueryException exception) {
+        return buildProblem(HttpStatus.BAD_REQUEST, "Invalid incident query", exception.getMessage(), "INVALID_INCIDENT_QUERY");
+    }
 
     private static final Logger log =
             LoggerFactory.getLogger(GlobalExceptionHandler.class);

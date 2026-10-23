@@ -81,6 +81,11 @@ public class RabbitConfig {
             "ticket.resolved";
 
     public static final String TICKET_CREATED_ROUTING_KEY = "ticket.created";
+    public static final String TICKET_CORRELATION_QUEUE = "ticket.incident.correlation";
+    public static final String TICKET_CORRELATION_ROUTING_KEY = "ticket.correlation.requested";
+    public static final String TICKET_CORRELATION_DLQ = "ticket.incident.correlation.dlq";
+    public static final String TICKET_CORRELATION_DLX = "ticket.incident.correlation.dlx";
+    public static final String TICKET_CORRELATION_FAILED_ROUTING_KEY = "ticket.correlation.failed";
 
     @Bean
     public Queue userInvitationQueue() {
@@ -90,6 +95,19 @@ public class RabbitConfig {
     @Bean
     public Queue ticketAiAnalysisQueue() {
         return new Queue(TICKET_AI_ANALYSIS_QUEUE, true);
+    }
+
+    @Bean
+    public Queue ticketCorrelationQueue() {
+        return new Queue(TICKET_CORRELATION_QUEUE, true);
+    }
+
+    @Bean public Queue ticketCorrelationDlq() { return new Queue(TICKET_CORRELATION_DLQ, true); }
+    @Bean public DirectExchange ticketCorrelationDeadLetterExchange() { return new DirectExchange(TICKET_CORRELATION_DLX); }
+    @Bean public Binding ticketCorrelationDeadLetterBinding(
+            @Qualifier("ticketCorrelationDlq") Queue queue,
+            @Qualifier("ticketCorrelationDeadLetterExchange") DirectExchange exchange) {
+        return BindingBuilder.bind(queue).to(exchange).with(TICKET_CORRELATION_FAILED_ROUTING_KEY);
     }
 
     @Bean
@@ -194,6 +212,14 @@ public class RabbitConfig {
     }
 
     @Bean
+    public Binding ticketCorrelationBinding(
+            @Qualifier("ticketCorrelationQueue") Queue queue,
+            @Qualifier("opspilotExchange") DirectExchange exchange
+    ) {
+        return BindingBuilder.bind(queue).to(exchange).with(TICKET_CORRELATION_ROUTING_KEY);
+    }
+
+    @Bean
     public Binding ticketEmbeddingBinding(
             @Qualifier("ticketEmbeddingQueue") Queue queue,
             @Qualifier("opspilotExchange") DirectExchange exchange
@@ -243,6 +269,17 @@ public class RabbitConfig {
                 new RepublishMessageRecovererWithConfirms(
                         template, TICKET_EMBEDDING_DLX,
                         TICKET_EMBEDDING_FAILED_ROUTING_KEY, ConfirmType.CORRELATED);
+        recoverer.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        recoverer.includeStackTrace(false);
+        return recoverer;
+    }
+
+    @Bean("ticketCorrelationDlqRepublishRecoverer")
+    public MessageRecoverer ticketCorrelationDlqRepublishRecoverer(ConnectionFactory connectionFactory) {
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMandatory(true);
+        RepublishMessageRecovererWithConfirms recoverer = new RepublishMessageRecovererWithConfirms(
+                template, TICKET_CORRELATION_DLX, TICKET_CORRELATION_FAILED_ROUTING_KEY, ConfirmType.CORRELATED);
         recoverer.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         recoverer.includeStackTrace(false);
         return recoverer;
@@ -339,6 +376,31 @@ public class RabbitConfig {
         // A failed DLQ publish must not acknowledge and discard the source message.
         factory.setDefaultRequeueRejected(true);
         return factory;
+    }
+
+    @Bean("ticketCorrelationRetryInterceptor")
+    public MethodInterceptor ticketCorrelationRetryInterceptor(
+            @Qualifier("ticketCorrelationDlqRepublishRecoverer") MessageRecoverer recoverer,
+            @Value("${app.incidents.correlation.retry.max-attempts:3}") int maxAttempts,
+            @Value("${app.incidents.correlation.retry.initial-interval:1s}") Duration initialInterval,
+            @Value("${app.incidents.correlation.retry.multiplier:2.0}") double multiplier,
+            @Value("${app.incidents.correlation.retry.max-interval:5s}") Duration maxInterval) {
+        if (maxAttempts < 1) throw new IllegalArgumentException("Incident correlation max attempts must be positive");
+        return RetryInterceptorBuilder.stateless().maxRetries(maxAttempts - 1)
+                .backOffOptions(initialInterval.toMillis(), multiplier, maxInterval.toMillis())
+                .configureRetryPolicy(policy -> policy.includes(AiProviderTransientException.class,
+                        TransientDataAccessException.class, RecoverableDataAccessException.class,
+                        DataAccessResourceFailureException.class))
+                .recoverer(recoverer).build();
+    }
+
+    @Bean("ticketCorrelationListenerContainerFactory")
+    public SimpleRabbitListenerContainerFactory ticketCorrelationListenerContainerFactory(
+            SimpleRabbitListenerContainerFactoryConfigurer configurer, ConnectionFactory connectionFactory,
+            @Qualifier("ticketCorrelationRetryInterceptor") MethodInterceptor retryInterceptor) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        configurer.configure(factory, connectionFactory); factory.setAdviceChain(retryInterceptor);
+        factory.setDefaultRequeueRejected(true); return factory;
     }
 
     @Bean("ticketAiRetryInterceptor")

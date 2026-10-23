@@ -55,6 +55,18 @@ app:
       initial-interval: ${EMBEDDING_RETRY_INITIAL_INTERVAL:1s}
       multiplier: ${EMBEDDING_RETRY_MULTIPLIER:2.0}
       max-interval: ${EMBEDDING_RETRY_MAX_INTERVAL:5s}
+  incidents:
+    correlation:
+      min-similarity: ${INCIDENT_MIN_SIMILARITY:0.80}
+      minimum-tickets: ${INCIDENT_MINIMUM_TICKETS:3}
+      window-hours: ${INCIDENT_WINDOW_HOURS:24}
+      max-candidates: ${INCIDENT_MAX_CANDIDATES:20}
+      require-same-service: ${INCIDENT_REQUIRE_SAME_SERVICE:true}
+      retry:
+        max-attempts: ${INCIDENT_RETRY_MAX_ATTEMPTS:3}
+        initial-interval: ${INCIDENT_RETRY_INITIAL_INTERVAL:1s}
+        multiplier: ${INCIDENT_RETRY_MULTIPLIER:2.0}
+        max-interval: ${INCIDENT_RETRY_MAX_INTERVAL:5s}
   frontend-url: ${APP_FRONTEND_URL:http://localhost:3000}
   ai:
     ollama:
