@@ -12,6 +12,7 @@ import com.opspilot.dto.request.UpdateTicketRequest;
 import com.opspilot.dto.response.TicketHistoryResponse;
 import com.opspilot.dto.response.TicketCommentResponse;
 import com.opspilot.dto.response.TicketResponse;
+import com.opspilot.dto.response.TicketSummaryResponse;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
@@ -25,6 +26,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -190,7 +193,7 @@ class TicketControllerTest {
     void shouldReturnTraceableErrorWithoutExposingInternalCause() throws Exception {
         UUID tenantId = UUID.randomUUID();
         UUID requesterId = UUID.randomUUID();
-        when(ticketService.findAllByTenant(tenantId))
+        when(ticketService.findPage(eq(tenantId), eq(null), eq(null), eq(null), eq(null), eq("created-desc"), eq(PageRequest.of(0, 10))))
                 .thenThrow(new RuntimeException("sensitive database details"));
 
         mockMvc.perform(get("/api/v1/tickets")
@@ -209,14 +212,53 @@ class TicketControllerTest {
         UUID tenantId = UUID.randomUUID();
         UUID requesterId = UUID.randomUUID();
         TicketResponse response = response(TicketStatus.OPEN, TicketPriority.HIGH, null, null);
-        when(ticketService.findAllByTenant(tenantId)).thenReturn(List.of(response));
+        when(ticketService.findPage(eq(tenantId), eq(null), eq(null), eq(null), eq(null), eq("created-desc"), eq(PageRequest.of(0, 10))))
+                .thenReturn(new PageImpl<>(List.of(response), PageRequest.of(0, 10), 1));
 
         mockMvc.perform(get("/api/v1/tickets")
                         .with(authenticatedJwt(tenantId, requesterId, "AGENT")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(response.id().toString()));
+                .andExpect(jsonPath("$.content[0].id").value(response.id().toString()))
+                .andExpect(jsonPath("$.totalElements").value(1));
 
-        verify(ticketService).findAllByTenant(tenantId);
+        verify(ticketService).findPage(tenantId, null, null, null, null, "created-desc", PageRequest.of(0, 10));
+    }
+
+    @Test
+    void shouldValidatePaginationAndFilters() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID teamId = UUID.randomUUID();
+        var pageable = PageRequest.of(2, 5);
+        when(ticketService.findPage(tenantId, TicketStatus.OPEN, TicketPriority.HIGH,
+                teamId, "erro", "priority-desc", pageable))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+        mockMvc.perform(get("/api/v1/tickets").with(authenticatedJwt(tenantId, userId, "AGENT"))
+                        .param("page", "2").param("size", "5").param("status", "OPEN")
+                        .param("priority", "HIGH").param("teamId", teamId.toString())
+                        .param("search", "erro").param("sort", "priority-desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.number").value(2));
+        verify(ticketService).findPage(tenantId, TicketStatus.OPEN, TicketPriority.HIGH,
+                teamId, "erro", "priority-desc", pageable);
+        for (String query : List.of("page=-1", "size=0", "size=101", "sort=invalid", "status=INVALID", "teamId=invalid")) {
+            mockMvc.perform(get("/api/v1/tickets?" + query)
+                            .with(authenticatedJwt(tenantId, userId, "AGENT")))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void shouldReturnSummaryForJwtTenant() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        when(ticketService.summarize(tenantId)).thenReturn(new TicketSummaryResponse(125, 80, 19));
+        mockMvc.perform(get("/api/v1/tickets/summary")
+                        .with(authenticatedJwt(tenantId, UUID.randomUUID(), "AGENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(125))
+                .andExpect(jsonPath("$.active").value(80))
+                .andExpect(jsonPath("$.urgent").value(19));
     }
 
     @Test

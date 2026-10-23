@@ -3,6 +3,7 @@ package com.opspilot.service;
 import com.opspilot.dto.request.CreateTicketRequest;
 import com.opspilot.dto.request.UpdateTicketRequest;
 import com.opspilot.dto.response.TicketResponse;
+import com.opspilot.dto.response.TicketSummaryResponse;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
@@ -13,11 +14,17 @@ import com.opspilot.messaging.event.TicketResolvedEvent;
 import com.opspilot.model.*;
 import com.opspilot.repository.*;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class TicketService {
@@ -108,10 +115,27 @@ public class TicketService {
     }
 
     @Transactional(readOnly = true)
-    public List<TicketResponse> findAllByTenant(UUID tenantId) {
-        return ticketMapper.toResponseList(
-                ticketRepository.findAllByTenantId(tenantId)
-        );
+    public Page<TicketResponse> findPage(UUID tenantId, TicketStatus status, TicketPriority priority,
+                                         UUID teamId, String search, String sort, Pageable pageable) {
+        String normalized = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
+        String identifier = normalized.replaceFirst("^#", "").replace("-", "");
+        Page<UUID> ids = ticketRepository.findPageIds(tenantId,
+                status == null ? null : status.name(), priority == null ? null : priority.name(),
+                teamId, normalized, identifier, sort, pageable);
+        if (ids.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, ids.getTotalElements());
+        }
+        Map<UUID, Ticket> byId = ticketRepository.findByTenantIdAndIdIn(tenantId, ids.getContent())
+                .stream().collect(Collectors.toMap(Ticket::getId, Function.identity()));
+        List<TicketResponse> content = ids.getContent().stream()
+                .map(byId::get).map(ticketMapper::toResponse).toList();
+        return new PageImpl<>(content, pageable, ids.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public TicketSummaryResponse summarize(UUID tenantId) {
+        var summary = ticketRepository.summarize(tenantId);
+        return new TicketSummaryResponse(summary.getTotal(), summary.getActive(), summary.getUrgent());
     }
 
     @Transactional(readOnly = true)

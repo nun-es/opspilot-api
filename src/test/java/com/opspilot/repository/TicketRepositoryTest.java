@@ -15,6 +15,7 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.data.domain.PageRequest;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
@@ -119,5 +120,51 @@ class TicketRepositoryTest extends PostgresIntegrationTest {
         assertTrue(Duration.between(expected, actual).abs().compareTo(
                 Duration.ofNanos(1_000)
         ) <= 0);
+    }
+
+    @Test
+    void shouldPageFilterSearchSortAndSummarizeInsideTenant() {
+        Tenant tenant = tenantRepository.saveAndFlush(new Tenant("Paging tenant", "ticket-paging"));
+        Tenant other = tenantRepository.saveAndFlush(new Tenant("Other paging tenant", "ticket-paging-other"));
+        User requester = userRepository.saveAndFlush(new User(tenant, "Requester", "paging@ticket.example", "hash", UserStatus.ACTIVE));
+        User outsider = userRepository.saveAndFlush(new User(other, "Outsider", "other-paging@ticket.example", "hash", UserStatus.ACTIVE));
+        Team team = teamRepository.saveAndFlush(new Team(tenant, "Paging team", null));
+        for (int index = 0; index < 12; index++) {
+            Ticket ticket = new Ticket(requester, index % 2 == 0 ? "Erro de pagamento " + index : "Acesso " + index,
+                    "Details", TicketType.INCIDENT, index % 2 == 0 ? TicketPriority.HIGH : TicketPriority.LOW);
+            if (index < 6) ticket.assignTo(team);
+            if (index == 0) ticket.startProgress();
+            if (index >= 8) ticket.resolve("Solved");
+            ticketRepository.save(ticket);
+        }
+        ticketRepository.save(new Ticket(outsider, "Erro de outro tenant", "Details", TicketType.INCIDENT, TicketPriority.HIGH));
+        ticketRepository.flush();
+        entityManager.clear();
+
+        var first = ticketRepository.findPageIds(tenant.getId(), null, null, null, "", "", "created-desc", PageRequest.of(0, 5));
+        var second = ticketRepository.findPageIds(tenant.getId(), null, null, null, "", "", "created-desc", PageRequest.of(1, 5));
+        assertEquals(12, first.getTotalElements());
+        assertEquals(3, first.getTotalPages());
+        assertEquals(5, first.getContent().size());
+        assertTrue(first.getContent().stream().noneMatch(second.getContent()::contains));
+        var highest = ticketRepository.findPageIds(tenant.getId(), null, null, null,
+                "", "", "priority-desc", PageRequest.of(0, 1));
+        var lowest = ticketRepository.findPageIds(tenant.getId(), null, null, null,
+                "", "", "priority-asc", PageRequest.of(0, 1));
+        assertEquals(TicketPriority.HIGH, ticketRepository.findById(highest.getContent().getFirst()).orElseThrow().getPriority());
+        assertEquals(TicketPriority.LOW, ticketRepository.findById(lowest.getContent().getFirst()).orElseThrow().getPriority());
+        assertEquals(2, ticketRepository.findPageIds(tenant.getId(), "OPEN", "HIGH", team.getId(),
+                "erro", "erro", "priority-desc", PageRequest.of(0, 10)).getTotalElements());
+        String identifier = first.getContent().getFirst().toString().replace("-", "").substring(0, 8);
+        assertEquals(1, ticketRepository.findPageIds(tenant.getId(), null, null, null,
+                identifier, identifier, "created-desc", PageRequest.of(0, 10)).getTotalElements());
+        assertTrue(ticketRepository.findPageIds(other.getId(), "OPEN", "LOW", null,
+                "", "", "created-asc", PageRequest.of(0, 10)).isEmpty());
+        assertTrue(ticketRepository.findPageIds(tenant.getId(), null, null, null,
+                "", "", "created-desc", PageRequest.of(4, 10)).isEmpty());
+        var summary = ticketRepository.summarize(tenant.getId());
+        assertEquals(12, summary.getTotal());
+        assertEquals(8, summary.getActive());
+        assertEquals(4, summary.getUrgent());
     }
 }

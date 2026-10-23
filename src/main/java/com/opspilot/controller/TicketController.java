@@ -4,6 +4,9 @@ import com.opspilot.dto.request.*;
 import com.opspilot.dto.response.TicketCommentResponse;
 import com.opspilot.dto.response.TicketHistoryResponse;
 import com.opspilot.dto.response.TicketResponse;
+import com.opspilot.dto.response.TicketSummaryResponse;
+import com.opspilot.enums.TicketPriority;
+import com.opspilot.enums.TicketStatus;
 import com.opspilot.dto.response.TicketSlaAlertResponse;
 import com.opspilot.security.CurrentUser;
 import com.opspilot.service.TicketCommentService;
@@ -21,10 +24,12 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -71,19 +76,62 @@ public class TicketController {
     @GetMapping
     @Operation(
             summary = "List tickets",
-            description = "Lists tickets from the authenticated user's organization."
+            description = "Returns a zero-based Spring Data Page of tickets from the JWT tenant. "
+                    + "The response includes content, number, size, totalElements, totalPages, first and last."
     )
+    @Parameters({
+            @Parameter(name = "page", in = ParameterIn.QUERY, description = "Zero-based page index", example = "0"),
+            @Parameter(name = "size", in = ParameterIn.QUERY, description = "Page size (1–100)", example = "10"),
+            @Parameter(name = "search", in = ParameterIn.QUERY, description = "Partial title or ticket UUID (with or without # and hyphens)"),
+            @Parameter(name = "status", in = ParameterIn.QUERY, description = "Ticket status"),
+            @Parameter(name = "priority", in = ParameterIn.QUERY, description = "Ticket priority"),
+            @Parameter(name = "teamId", in = ParameterIn.QUERY, description = "Assigned team UUID"),
+            @Parameter(name = "sort", in = ParameterIn.QUERY,
+                    description = "created-desc, created-asc, priority-desc or priority-asc", example = "created-desc")
+    })
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Tickets returned"),
+            @ApiResponse(responseCode = "400", ref = "#/components/responses/BadRequest"),
             @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized")
     })
-    public ResponseEntity<List<TicketResponse>> findAll(
-            @AuthenticationPrincipal Jwt jwt
+    public ResponseEntity<Page<TicketResponse>> findAll(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) TicketPriority priority,
+            @RequestParam(required = false) UUID teamId,
+            @RequestParam(defaultValue = "created-desc") String sort
     ) {
-        return ResponseEntity.ok(
-                ticketService.findAllByTenant(CurrentUser.getTenantId(jwt))
-        );
+        if (page < 0 || size < 1 || size > 100 || !List.of(
+                "created-desc", "created-asc", "priority-desc", "priority-asc").contains(sort)) {
+            throw new InvalidTicketQueryException();
+        }
+        return ResponseEntity.ok(ticketService.findPage(CurrentUser.getTenantId(jwt), status,
+                priority, teamId, search, sort, PageRequest.of(page, size)));
     }
+
+    @GetMapping("/summary")
+    @Operation(summary = "Ticket counts for the workspace", description = "Counts all visible tickets, active tickets, and active tickets with HIGH or CRITICAL priority in the JWT tenant.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Ticket counts returned"),
+            @ApiResponse(responseCode = "401", ref = "#/components/responses/Unauthorized")
+    })
+    public ResponseEntity<TicketSummaryResponse> summary(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(ticketService.summarize(CurrentUser.getTenantId(jwt)));
+    }
+
+    @ExceptionHandler(InvalidTicketQueryException.class)
+    public ProblemDetail invalidTicketQuery() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Invalid ticket pagination or sort parameter");
+        problem.setTitle("Invalid ticket query");
+        problem.setProperty("code", "INVALID_TICKET_QUERY");
+        return problem;
+    }
+
+    private static class InvalidTicketQueryException extends RuntimeException {}
 
     @GetMapping("/{ticketId}")
     @Operation(summary = "Get ticket")

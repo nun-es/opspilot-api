@@ -299,13 +299,46 @@ class TicketServiceTest {
     @Test
     void shouldListTicketsOnlyFromRequestedTenant() {
         UUID tenantId = UUID.randomUUID();
-        List<Ticket> tickets = List.of(mock(Ticket.class), mock(Ticket.class));
-        List<TicketResponse> expected = List.of();
-        when(ticketRepository.findAllByTenantId(tenantId)).thenReturn(tickets);
-        when(ticketMapper.toResponseList(tickets)).thenReturn(expected);
+        var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+        when(ticketRepository.findPageIds(tenantId, null, null, null, "", "", "created-desc", pageable))
+                .thenReturn(org.springframework.data.domain.Page.empty(pageable));
 
-        assertSame(expected, ticketService.findAllByTenant(tenantId));
-        verify(ticketRepository).findAllByTenantId(tenantId);
+        assertTrue(ticketService.findPage(tenantId, null, null, null, null, "created-desc", pageable).isEmpty());
+        verify(ticketRepository).findPageIds(tenantId, null, null, null, "", "", "created-desc", pageable);
+    }
+
+    @Test
+    void shouldMapOnlyFetchedPageInDatabaseOrderAndReadSummary() {
+        UUID tenantId = UUID.randomUUID();
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        Ticket first = mock(Ticket.class);
+        Ticket second = mock(Ticket.class);
+        TicketResponse firstResponse = mock(TicketResponse.class);
+        TicketResponse secondResponse = mock(TicketResponse.class);
+        when(first.getId()).thenReturn(firstId);
+        when(second.getId()).thenReturn(secondId);
+        var pageable = org.springframework.data.domain.PageRequest.of(1, 2);
+        when(ticketRepository.findPageIds(tenantId, "OPEN", "HIGH", null,
+                "erro", "erro", "priority-desc", pageable))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(secondId, firstId), pageable, 5));
+        when(ticketRepository.findByTenantIdAndIdIn(tenantId, List.of(secondId, firstId)))
+                .thenReturn(List.of(first, second));
+        when(ticketMapper.toResponse(first)).thenReturn(firstResponse);
+        when(ticketMapper.toResponse(second)).thenReturn(secondResponse);
+        var page = ticketService.findPage(tenantId, TicketStatus.OPEN, TicketPriority.HIGH,
+                null, "  Erro  ", "priority-desc", pageable);
+        assertEquals(List.of(secondResponse, firstResponse), page.getContent());
+        assertEquals(5, page.getTotalElements());
+        assertEquals(3, page.getTotalPages());
+        var projection = mock(com.opspilot.repository.TicketSummaryProjection.class);
+        when(ticketRepository.summarize(tenantId)).thenReturn(projection);
+        when(projection.getTotal()).thenReturn(125L);
+        when(projection.getActive()).thenReturn(80L);
+        when(projection.getUrgent()).thenReturn(19L);
+        assertEquals(125, ticketService.summarize(tenantId).total());
+        assertEquals(80, ticketService.summarize(tenantId).active());
+        assertEquals(19, ticketService.summarize(tenantId).urgent());
     }
 
     @Test
