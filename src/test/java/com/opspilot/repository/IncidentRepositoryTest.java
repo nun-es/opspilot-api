@@ -3,6 +3,7 @@ package com.opspilot.repository;
 import com.opspilot.enums.*;
 import com.opspilot.integration.PostgresIntegrationTest;
 import com.opspilot.model.*;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @DataJpaTest @Testcontainers
 class IncidentRepositoryTest extends PostgresIntegrationTest {
  @Autowired TenantRepository tenants; @Autowired UserRepository users; @Autowired TicketRepository tickets;
+ @Autowired ManagedServiceRepository services; @Autowired EntityManager entityManager;
  @Autowired TicketActiveEmbeddingRepository embeddings; @Autowired IncidentRepository incidents;
  @Autowired IncidentTicketRepository links;
  @Autowired PlatformTransactionManager transactionManager;
@@ -52,6 +54,18 @@ class IncidentRepositoryTest extends PostgresIntegrationTest {
    assertFalse(secondLocked.await(250,TimeUnit.MILLISECONDS));
    releaseFirst.countDown();assertTrue(secondLocked.await(5,TimeUnit.SECONDS));first.get(5,TimeUnit.SECONDS);second.get(5,TimeUnit.SECONDS);
   } finally {releaseFirst.countDown();executor.shutdownNow();}
+ }
+ @Test void persistsServiceAndConfirmingUserWithinTenant(){
+  Tenant tenant=tenants.saveAndFlush(new Tenant("Confirmed incidents","confirmed-incidents"));
+  ManagedService service=services.saveAndFlush(new ManagedService(tenant,"Payments",null));
+  User manager=users.saveAndFlush(new User(tenant,"Manager","manager@confirmed.test","hash",UserStatus.ACTIVE));
+  Incident incident=incidents.saveAndFlush(new Incident(tenant,service,"Payment outage","Description","Rules"));
+  incident.confirm(manager);
+  incidents.flush();
+  entityManager.clear();
+  Incident loaded=incidents.findById(incident.getId()).orElseThrow();
+  assertEquals(service.getId(),loaded.getService().getId());
+  assertEquals(manager.getId(),loaded.getConfirmedBy().getId());
  }
  private Ticket active(User requester,String title){Ticket ticket=tickets.saveAndFlush(new Ticket(requester,title,"Payment processing unavailable",TicketType.INCIDENT,TicketPriority.HIGH));float[] vector=new float[768];vector[0]=1;embeddings.saveAndFlush(new TicketActiveEmbedding(ticket,vector,"nomic","hash-"+ticket.getId()));return ticket;}
  private String vector(){StringBuilder result=new StringBuilder("[1");for(int i=1;i<768;i++)result.append(",0");return result.append(']').toString();}

@@ -24,9 +24,11 @@ public class Incident implements TenantScoped {
     private Tenant tenant;
     @Column(name = "tenant_id", insertable = false, updatable = false)
     private UUID tenantId;
+    @Column(name = "service_id")
+    private UUID serviceId;
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumns({
-            @JoinColumn(name = "service_id", referencedColumnName = "id"),
+            @JoinColumn(name = "service_id", referencedColumnName = "id", insertable = false, updatable = false),
             @JoinColumn(name = "tenant_id", referencedColumnName = "tenant_id", insertable = false, updatable = false)
     })
     private ManagedService service;
@@ -39,9 +41,10 @@ public class Incident implements TenantScoped {
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Column(name = "confirmed_at") private Instant confirmedAt;
     @Column(name = "resolved_at") private Instant resolvedAt;
+    @Column(name = "confirmed_by") private UUID confirmedById;
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumns({
-            @JoinColumn(name = "confirmed_by", referencedColumnName = "id"),
+            @JoinColumn(name = "confirmed_by", referencedColumnName = "id", insertable = false, updatable = false),
             @JoinColumn(name = "tenant_id", referencedColumnName = "tenant_id", insertable = false, updatable = false)
     })
     private User confirmedBy;
@@ -51,6 +54,7 @@ public class Incident implements TenantScoped {
         this.tenant = Objects.requireNonNull(tenant);
         validateSameTenant(service);
         this.service = service;
+        this.serviceId = service == null ? null : service.getId();
         this.title = title;
         this.description = description;
         this.correlationExplanation = explanation;
@@ -60,7 +64,7 @@ public class Incident implements TenantScoped {
 
     public void confirm(User actor) {
         require(IncidentStatus.SUGGESTED);
-        validateSameTenant(actor); status = IncidentStatus.CONFIRMED; confirmedAt = Instant.now(); confirmedBy = actor; touch();
+        validateSameTenant(actor); status = IncidentStatus.CONFIRMED; confirmedAt = Instant.now(); confirmedBy = actor; confirmedById = actor.getId(); touch();
     }
     public void reject() { require(IncidentStatus.SUGGESTED); status = IncidentStatus.REJECTED; touch(); }
     public void changeSeverity(IncidentSeverity value) { severity = Objects.requireNonNull(value); touch(); }
