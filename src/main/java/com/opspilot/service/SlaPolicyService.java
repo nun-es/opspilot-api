@@ -14,8 +14,10 @@ import com.opspilot.model.Tenant;
 import com.opspilot.repository.ManagedServiceRepository;
 import com.opspilot.repository.SlaPolicyRepository;
 import com.opspilot.repository.TenantRepository;
+import com.opspilot.repository.BusinessCalendarRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -28,18 +30,24 @@ public class SlaPolicyService {
     private final ManagedServiceRepository managedServiceRepository;
     private final TenantRepository tenantRepository;
     private final SlaPolicyMapper slaPolicyMapper;
+    private final BusinessCalendarRepository businessCalendarRepository;
 
+    @Autowired
     public SlaPolicyService(
             SlaPolicyRepository slaPolicyRepository,
             ManagedServiceRepository managedServiceRepository,
             TenantRepository tenantRepository,
-            SlaPolicyMapper slaPolicyMapper
+            SlaPolicyMapper slaPolicyMapper,
+            BusinessCalendarRepository businessCalendarRepository
     ) {
         this.slaPolicyRepository = slaPolicyRepository;
         this.managedServiceRepository = managedServiceRepository;
         this.tenantRepository = tenantRepository;
         this.slaPolicyMapper = slaPolicyMapper;
+        this.businessCalendarRepository = businessCalendarRepository;
     }
+
+    public SlaPolicyService(SlaPolicyRepository policies,ManagedServiceRepository services,TenantRepository tenants,SlaPolicyMapper mapper){this(policies,services,tenants,mapper,null);}
 
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @Transactional
@@ -131,4 +139,16 @@ public class SlaPolicyService {
         return slaPolicyRepository.findByIdAndTenantId(slaPolicyId, tenantId)
                 .orElseThrow(SlaPolicyNotFoundException::new);
     }
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @Transactional
+    public UUID associateCalendar(UUID slaPolicyId, UUID tenantId, UUID calendarId) {
+        SlaPolicy policy = findByIdAndTenant(slaPolicyId, tenantId);
+        policy.useCalendar(calendarId == null ? null : businessCalendarRepository.findByIdAndTenantId(calendarId, tenantId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Business calendar not found")));
+        return policy.getCalendarId();
+    }
+
+    @Transactional(readOnly = true)
+    public UUID findCalendar(UUID slaPolicyId, UUID tenantId) { return findByIdAndTenant(slaPolicyId, tenantId).getCalendarId(); }
 }

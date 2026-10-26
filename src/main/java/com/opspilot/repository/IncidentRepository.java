@@ -5,6 +5,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,6 +15,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface IncidentRepository extends JpaRepository<Incident, UUID> {
+    @Query(value="SELECT id FROM incidents WHERE next_escalation_at <= now() AND status IN ('CONFIRMED','INVESTIGATING') ORDER BY next_escalation_at FOR UPDATE SKIP LOCKED LIMIT 50",nativeQuery=true)
+    List<UUID> lockDueForEscalation();
+
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<Incident> findLockedByIdAndTenantId(UUID id,UUID tenantId);
     @EntityGraph(attributePaths={"service","confirmedBy"})
     Optional<Incident> findByIdAndTenantId(UUID id, UUID tenantId);
 

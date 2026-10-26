@@ -1,0 +1,7 @@
+package com.opspilot.model;
+import jakarta.persistence.*;import lombok.*;import java.time.Instant;import java.util.*;
+@Getter @Entity @Table(name="notification_integrations") @NoArgsConstructor(access=AccessLevel.PROTECTED)
+public class NotificationIntegration implements TenantScoped{
+ @Id @GeneratedValue(strategy=GenerationType.UUID)private UUID id;@ManyToOne(fetch=FetchType.LAZY,optional=false)@JoinColumn(name="tenant_id",nullable=false,updatable=false)private Tenant tenant;@Column(name="tenant_id",insertable=false,updatable=false)private UUID tenantId;@Column(nullable=false,length=100)private String name;@Column(nullable=false,length=30)private String channel="WEBHOOK";@Column(name="webhook_url_encrypted",nullable=false,columnDefinition="TEXT")private String webhookUrlEncrypted;@Column(nullable=false)private boolean enabled=true;@Column(name="include_sensitive_data",nullable=false)private boolean includeSensitiveData;@Column(name="created_at",nullable=false,updatable=false)private Instant createdAt;@Column(name="updated_at",nullable=false)private Instant updatedAt;
+ public NotificationIntegration(Tenant tenant,String name,String encrypted,boolean sensitive){this.tenant=tenant;update(name,encrypted,true,sensitive);}public void update(String name,String encrypted,boolean enabled,boolean sensitive){this.name=name;this.webhookUrlEncrypted=encrypted;this.enabled=enabled;this.includeSensitiveData=sensitive;updatedAt=Instant.now();}@PrePersist void create(){tenantId=tenant.getId();createdAt=updatedAt=Instant.now();}
+}

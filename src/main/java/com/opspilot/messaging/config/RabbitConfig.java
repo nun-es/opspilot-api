@@ -86,6 +86,17 @@ public class RabbitConfig {
     public static final String TICKET_CORRELATION_DLQ = "ticket.incident.correlation.dlq";
     public static final String TICKET_CORRELATION_DLX = "ticket.incident.correlation.dlx";
     public static final String TICKET_CORRELATION_FAILED_ROUTING_KEY = "ticket.correlation.failed";
+    public static final String NOTIFICATION_QUEUE = "notification.dispatch";
+    public static final String NOTIFICATION_ROUTING_KEY = "notification.requested";
+    public static final String NOTIFICATION_DLQ = "notification.dispatch.dlq";
+    public static final String NOTIFICATION_DLX = "notification.dispatch.dlx";
+    public static final String NOTIFICATION_FAILED_KEY = "notification.failed";
+
+    @Bean public Queue notificationQueue(){return QueueBuilder.durable(NOTIFICATION_QUEUE).deadLetterExchange(NOTIFICATION_DLX).deadLetterRoutingKey(NOTIFICATION_FAILED_KEY).build();}
+    @Bean public Queue notificationDlq(){return QueueBuilder.durable(NOTIFICATION_DLQ).build();}
+    @Bean public DirectExchange notificationDlx(){return new DirectExchange(NOTIFICATION_DLX);}
+    @Bean public Binding notificationBinding(@Qualifier("notificationQueue")Queue q,@Qualifier("opspilotExchange")DirectExchange e){return BindingBuilder.bind(q).to(e).with(NOTIFICATION_ROUTING_KEY);}
+    @Bean public Binding notificationDlqBinding(@Qualifier("notificationDlq")Queue q,@Qualifier("notificationDlx")DirectExchange e){return BindingBuilder.bind(q).to(e).with(NOTIFICATION_FAILED_KEY);}
 
     @Bean
     public Queue userInvitationQueue() {
@@ -244,6 +255,11 @@ public class RabbitConfig {
     public MessageConverter messageConverter() {
         return new JacksonJsonMessageConverter("com.opspilot.messaging.event");
     }
+
+    @Bean("notificationDlqRecoverer") public MessageRecoverer notificationDlqRecoverer(RabbitTemplate template){RepublishMessageRecoverer r=new RepublishMessageRecoverer(template,NOTIFICATION_DLX,NOTIFICATION_FAILED_KEY);r.setDeliveryMode(MessageDeliveryMode.PERSISTENT);r.includeStackTrace(false);return r;}
+
+    @Bean("notificationRetryInterceptor") public MethodInterceptor notificationRetryInterceptor(@Qualifier("notificationDlqRecoverer")MessageRecoverer recoverer,@Value("${app.notifications.retry.max-attempts:4}")int attempts){return RetryInterceptorBuilder.stateless().maxRetries(Math.max(0,attempts-1)).backOffOptions(1000,2,15000).recoverer(recoverer).build();}
+    @Bean("notificationListenerContainerFactory") public SimpleRabbitListenerContainerFactory notificationListenerContainerFactory(SimpleRabbitListenerContainerFactoryConfigurer configurer,ConnectionFactory connectionFactory,@Qualifier("notificationRetryInterceptor")MethodInterceptor interceptor){SimpleRabbitListenerContainerFactory f=new SimpleRabbitListenerContainerFactory();configurer.configure(f,connectionFactory);f.setAdviceChain(interceptor);f.setDefaultRequeueRejected(true);return f;}
 
     @Bean("ticketAiDlqRepublishRecoverer")
     public MessageRecoverer ticketAiDlqRepublishRecoverer(

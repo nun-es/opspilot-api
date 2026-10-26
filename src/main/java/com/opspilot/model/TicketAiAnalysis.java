@@ -137,6 +137,21 @@ public class TicketAiAnalysis implements TenantScoped {
     @Column(name = "model_name", nullable = false, length = 100)
     private String modelName;
 
+    @Column(name = "attempt_count", nullable = false)
+    private int attemptCount;
+
+    @Column(name = "last_failure", columnDefinition = "TEXT")
+    private String lastFailure;
+
+    @Column(name = "failure_type", length = 20)
+    private String failureType;
+
+    @Column(name = "last_failed_at")
+    private Instant lastFailedAt;
+
+    @Column(name = "retry_requested_at")
+    private Instant retryRequestedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -171,8 +186,13 @@ public class TicketAiAnalysis implements TenantScoped {
         this.status = AiAnalysisStatus.COMPLETED;
     }
 
-    public void fail() {
+    public void fail() { fail("Analysis failed", "TRANSIENT"); }
+
+    public void fail(String message, String type) {
         this.status = AiAnalysisStatus.FAILED;
+        this.lastFailure = message == null ? "Analysis failed" : message.substring(0, Math.min(message.length(), 2000));
+        this.failureType = type;
+        this.lastFailedAt = Instant.now();
     }
 
     public void accept() {
@@ -219,6 +239,18 @@ public class TicketAiAnalysis implements TenantScoped {
         this.suggestedActions = null;
         this.status = AiAnalysisStatus.PENDING;
         this.reviewStatus = AiReviewStatus.PENDING;
+        this.retryRequestedAt = Instant.now();
+    }
+
+    public void startProcessing() {
+        if (status != AiAnalysisStatus.PENDING) throw new IllegalStateException("AI analysis is not pending");
+        status = AiAnalysisStatus.PROCESSING;
+        attemptCount++;
+    }
+
+    public boolean canRetry(int maxAttempts) {
+        return status == AiAnalysisStatus.FAILED && reviewStatus == AiReviewStatus.PENDING
+                && attemptCount < maxAttempts && !"PERMANENT".equals(failureType);
     }
 
     @PrePersist

@@ -9,20 +9,28 @@ import com.opspilot.model.User;
 import com.opspilot.repository.TicketSlaAlertRepository;
 import com.opspilot.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.opspilot.messaging.event.NotificationRequestedEvent;
+import com.opspilot.enums.NotificationEventType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.List;
 
 @Service
-@RequiredArgsConstructor
 public class SlaAlertProcessingService {
 
     private final TicketSlaAlertRepository repository;
     private final UserRepository userRepository;
     private final EmailService emailService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired public SlaAlertProcessingService(TicketSlaAlertRepository repository,UserRepository users,EmailService email,ApplicationEventPublisher publisher){this.repository=repository;this.userRepository=users;this.emailService=email;this.eventPublisher=publisher;}
+    public SlaAlertProcessingService(TicketSlaAlertRepository repository,UserRepository users,EmailService email){this(repository,users,email,null);}
 
     @Transactional
     public void process(UUID alertId) {
@@ -59,6 +67,13 @@ public class SlaAlertProcessingService {
         );
 
         alert.markDelivered(Instant.now());
+        if (eventPublisher != null) {
+            boolean warning = alert.getKind().name().endsWith("_WARNING");
+            eventPublisher.publishEvent(NotificationRequestedEvent.ticket(ticket.getTenant().getId(),
+                    warning ? NotificationEventType.SLA_WARNING : NotificationEventType.SLA_BREACH, ticket.getId(),
+                    warning ? "SLA próximo do vencimento" : "SLA violado",
+                    warning ? "O prazo do ticket está próximo." : "O prazo do ticket foi ultrapassado.", List.of(recipient.getId())));
+        }
     }
 
     private User currentRecipient(TicketSlaAlert alert, Ticket ticket) {

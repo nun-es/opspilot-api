@@ -49,6 +49,14 @@ public class Incident implements TenantScoped {
     })
     private User confirmedBy;
     @Version private long version;
+    @Column(name="escalation_policy_id") private UUID escalationPolicyId;
+    @ManyToOne(fetch=FetchType.LAZY) @JoinColumns({@JoinColumn(name="escalation_policy_id",referencedColumnName="id",insertable=false,updatable=false),@JoinColumn(name="tenant_id",referencedColumnName="tenant_id",insertable=false,updatable=false)}) private IncidentEscalationPolicy escalationPolicy;
+    @Column(name="assigned_user_id") private UUID assignedUserId;
+    @Column(name="assigned_team_id") private UUID assignedTeamId;
+    @Column(name="acknowledged_at") private Instant acknowledgedAt;
+    @Column(name="acknowledged_by") private UUID acknowledgedById;
+    @Column(name="current_escalation_level",nullable=false) private int currentEscalationLevel;
+    @Column(name="next_escalation_at") private Instant nextEscalationAt;
 
     public Incident(Tenant tenant, ManagedService service, String title, String description, String explanation) {
         this.tenant = Objects.requireNonNull(tenant);
@@ -83,6 +91,10 @@ public class Incident implements TenantScoped {
     public void refreshSuggestion(String newDescription, String explanation) {
         if (status == IncidentStatus.SUGGESTED) { description = newDescription; correlationExplanation = explanation; touch(); }
     }
+    public void beginEscalation(IncidentEscalationPolicy policy,Instant next){validateSameTenant(policy);escalationPolicy=policy;escalationPolicyId=policy.getId();currentEscalationLevel=0;nextEscalationAt=next;touch();}
+    public void acknowledge(User actor){validateSameTenant(actor);if(status!=IncidentStatus.CONFIRMED&&status!=IncidentStatus.INVESTIGATING)throw new InvalidIncidentStateException("Only active incidents can be acknowledged");acknowledgedAt=Instant.now();acknowledgedById=actor.getId();if(escalationPolicy!=null&&escalationPolicy.isStopOnAcknowledge())nextEscalationAt=null;touch();}
+    public void advanceEscalation(int level,Instant next,UUID userId,UUID teamId){if(level<=currentEscalationLevel)throw new IllegalStateException("Escalation level already executed");currentEscalationLevel=level;nextEscalationAt=next;if(userId!=null)assignedUserId=userId;if(teamId!=null)assignedTeamId=teamId;touch();}
+    public void stopEscalation(){nextEscalationAt=null;touch();}
     private void require(IncidentStatus expected) { if (status != expected) throw new InvalidIncidentStateException("Incident must be " + expected); }
     private void touch() { updatedAt = Instant.now(); }
     @PrePersist void create() { tenantId = tenant.getId(); createdAt = updatedAt = Instant.now(); }

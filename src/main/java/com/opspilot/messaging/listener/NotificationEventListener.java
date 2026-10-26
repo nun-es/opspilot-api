@@ -1,0 +1,3 @@
+package com.opspilot.messaging.listener;
+import com.opspilot.messaging.event.NotificationRequestedEvent;import org.springframework.amqp.rabbit.core.RabbitTemplate;import org.springframework.stereotype.Component;import org.springframework.transaction.event.*;import static com.opspilot.messaging.config.RabbitConfig.*;
+@Component public class NotificationEventListener{private final RabbitTemplate rabbit;public NotificationEventListener(RabbitTemplate rabbit){this.rabbit=rabbit;}@TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT,fallbackExecution=true)public void publish(NotificationRequestedEvent event){rabbit.convertAndSend(OPSPILOT_EXCHANGE,NOTIFICATION_ROUTING_KEY,event);}}

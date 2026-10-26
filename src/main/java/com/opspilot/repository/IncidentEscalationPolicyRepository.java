@@ -1,0 +1,2 @@
+package com.opspilot.repository;import com.opspilot.enums.IncidentSeverity;import com.opspilot.model.IncidentEscalationPolicy;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
+public interface IncidentEscalationPolicyRepository extends JpaRepository<IncidentEscalationPolicy,UUID>{List<IncidentEscalationPolicy>findAllByTenantIdOrderByNameAsc(UUID tenant);Optional<IncidentEscalationPolicy>findByIdAndTenantId(UUID id,UUID tenant);List<IncidentEscalationPolicy>findAllByTenantIdAndSeverityAndActiveTrue(UUID tenant,IncidentSeverity severity);}

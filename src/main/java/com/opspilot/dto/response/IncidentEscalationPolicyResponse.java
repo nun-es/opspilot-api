@@ -1,0 +1,2 @@
+package com.opspilot.dto.response;import com.opspilot.enums.IncidentSeverity;import java.util.*;
+public record IncidentEscalationPolicyResponse(UUID id,String name,IncidentSeverity severity,UUID teamId,UUID calendarId,boolean stopOnAcknowledge,boolean active,List<Level>levels){public record Level(UUID id,int levelNumber,int delayMinutes,String targetType,UUID targetUserId,UUID targetTeamId,boolean notifyEmail,boolean notifyInApp,boolean notifyWebhook){}}

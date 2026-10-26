@@ -12,6 +12,11 @@ import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.mapper.TicketAiAnalysisMapper;
 import com.opspilot.model.TicketAiAnalysis;
 import com.opspilot.repository.TicketAiAnalysisRepository;
+import com.opspilot.messaging.producer.TicketCreatedProducer;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,13 +33,18 @@ public class TicketAiService {
     private final TicketService ticketService;
     private final TicketAiAnalysisPersistenceService persistenceService;
     private final TicketSimilarityService ticketSimilarityService;
+    private final TicketCreatedProducer ticketCreatedProducer;
+    private final int maxAttempts;
 
+    @Autowired
     public TicketAiService(
             TicketAiAnalysisRepository ticketAiAnalysisRepository,
             TicketAiAnalysisMapper ticketAiAnalysisMapper,
             AiProvider aiProvider,
             TicketService ticketService,
-            TicketAiAnalysisPersistenceService persistenceService, TicketSimilarityService ticketSimilarityService
+            TicketAiAnalysisPersistenceService persistenceService, TicketSimilarityService ticketSimilarityService,
+            TicketCreatedProducer ticketCreatedProducer,
+            @Value("${app.ai.retry.max-attempts:5}") int maxAttempts
     ) {
         this.ticketAiAnalysisRepository = ticketAiAnalysisRepository;
         this.ticketAiAnalysisMapper = ticketAiAnalysisMapper;
@@ -42,7 +52,11 @@ public class TicketAiService {
         this.ticketService = ticketService;
         this.persistenceService = persistenceService;
         this.ticketSimilarityService = ticketSimilarityService;
+        this.ticketCreatedProducer = ticketCreatedProducer;
+        this.maxAttempts = maxAttempts;
     }
+
+    public TicketAiService(TicketAiAnalysisRepository repository,TicketAiAnalysisMapper mapper,AiProvider provider,TicketService tickets,TicketAiAnalysisPersistenceService persistence,TicketSimilarityService similarity){this(repository,mapper,provider,tickets,persistence,similarity,null,5);}
 
 
     public TicketAiAnalysisResponse analyze(UUID ticketId, UUID tenantId) {
@@ -166,6 +180,22 @@ public class TicketAiService {
 
         analysis.reject();
 
+        return ticketAiAnalysisMapper.toResponse(analysis);
+    }
+
+    @Transactional
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
+    public TicketAiAnalysisResponse retry(UUID ticketId, UUID tenantId) {
+        // The ticket lookup prevents a valid analysis id from ever crossing tenant boundaries.
+        ticketService.findTicketById(ticketId, tenantId);
+        TicketAiAnalysis analysis = ticketAiAnalysisRepository.findLockedByTicketIdAndTenantId(ticketId, tenantId)
+                .orElseThrow(TicketAiAnalysisNotFoundException::new);
+        if (!analysis.canRetry(maxAttempts)) throw new IllegalStateException("AI analysis is not eligible for retry");
+        analysis.retry(analysis.getModelName());
+        if(ticketCreatedProducer==null) throw new IllegalStateException("AI retry publisher is not available");
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { ticketCreatedProducer.publish(ticketId, tenantId); }
+        });
         return ticketAiAnalysisMapper.toResponse(analysis);
     }
 }

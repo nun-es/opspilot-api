@@ -76,14 +76,14 @@ public class OllamaEmbeddingProvider {
         if (response == null
                 || response.embeddings() == null
                 || response.embeddings().isEmpty()
-                || response.embeddings().getFirst() == null
-                || response.embeddings().getFirst().isEmpty()) {
+                || response.embeddings().get(0) == null
+                || response.embeddings().get(0).isEmpty()) {
             throw new AiProviderPermanentException(
                     "Ollama returned an empty embedding"
             );
         }
 
-        return response.embeddings().getFirst();
+        return response.embeddings().get(0);
     }
 
     public String modelName() {

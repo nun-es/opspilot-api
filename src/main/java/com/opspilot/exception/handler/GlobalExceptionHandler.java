@@ -51,9 +51,31 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.NoSuchElementException;
+import java.io.UncheckedIOException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(NoSuchElementException.class)
+    public ProblemDetail handleMissingResource(NoSuchElementException exception) {
+        return buildProblem(HttpStatus.NOT_FOUND, "Resource not found", exception.getMessage(), "RESOURCE_NOT_FOUND");
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ProblemDetail handleInvalidArgument(IllegalArgumentException exception) {
+        return buildProblem(HttpStatus.BAD_REQUEST, "Invalid request", exception.getMessage(), "INVALID_REQUEST");
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ProblemDetail handleInvalidOperation(IllegalStateException exception) {
+        return buildProblem(HttpStatus.CONFLICT, "Operation not allowed", exception.getMessage(), "OPERATION_NOT_ALLOWED");
+    }
+
+    @ExceptionHandler(UncheckedIOException.class)
+    public ProblemDetail handleStorageFailure(UncheckedIOException exception) {
+        return buildProblem(HttpStatus.SERVICE_UNAVAILABLE, "Storage unavailable", "The attachment storage is temporarily unavailable", "STORAGE_UNAVAILABLE");
+    }
 
     @ExceptionHandler(IncidentNotFoundException.class)
     public ProblemDetail handleIncidentNotFound(IncidentNotFoundException exception) {

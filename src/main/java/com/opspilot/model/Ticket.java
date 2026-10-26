@@ -303,24 +303,14 @@ public class Ticket implements TenantScoped {
         }
 
         Instant slaStartedAt = Instant.now();
+        BusinessCalendar calendar = slaPolicy.getCalendar();
+        com.opspilot.service.BusinessTimeCalculator calculator = new com.opspilot.service.BusinessTimeCalculator();
         if (firstResponseAt == null) {
-            this.firstResponseDueAt = slaStartedAt.plus(
-                    slaPolicy.getFirstResponseMinutes(),
-                    ChronoUnit.MINUTES
-            );
-            this.firstResponseWarningAt = warningAt(
-                    slaStartedAt,
-                    slaPolicy.getFirstResponseMinutes()
-            );
+            this.firstResponseDueAt = calculator.addMinutes(slaStartedAt, slaPolicy.getFirstResponseMinutes(), calendar);
+            this.firstResponseWarningAt = calculator.addMinutes(slaStartedAt, Math.max(1, slaPolicy.getFirstResponseMinutes() * 4L / 5L), calendar);
         }
-        this.resolutionDueAt = slaStartedAt.plus(
-                slaPolicy.getResolutionMinutes(),
-                ChronoUnit.MINUTES
-        );
-        this.resolutionWarningAt = warningAt(
-                slaStartedAt,
-                slaPolicy.getResolutionMinutes()
-        );
+        this.resolutionDueAt = calculator.addMinutes(slaStartedAt, slaPolicy.getResolutionMinutes(), calendar);
+        this.resolutionWarningAt = calculator.addMinutes(slaStartedAt, Math.max(1, slaPolicy.getResolutionMinutes() * 4L / 5L), calendar);
         touch();
     }
 

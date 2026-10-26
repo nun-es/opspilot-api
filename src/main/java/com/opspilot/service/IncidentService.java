@@ -6,6 +6,11 @@ import com.opspilot.exception.*;
 import com.opspilot.model.*;
 import com.opspilot.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.opspilot.messaging.event.NotificationRequestedEvent;
+import com.opspilot.messaging.event.IncidentConfirmedEvent;
+import com.opspilot.enums.NotificationEventType;
 import org.springframework.data.domain.*;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -15,7 +20,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-@Service @RequiredArgsConstructor
+@Service
 public class IncidentService {
     private final IncidentRepository incidentRepository;
     private final IncidentTicketRepository incidentTicketRepository;
@@ -23,6 +28,10 @@ public class IncidentService {
     private final TicketRepository ticketRepository;
     private final UserRepository userRepository;
     private final IncidentRealtimeService realtimeService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired public IncidentService(IncidentRepository a,IncidentTicketRepository b,IncidentHistoryRepository c,TicketRepository d,UserRepository e,IncidentRealtimeService f,ApplicationEventPublisher publisher){incidentRepository=a;incidentTicketRepository=b;historyRepository=c;ticketRepository=d;userRepository=e;realtimeService=f;eventPublisher=publisher;}
+    public IncidentService(IncidentRepository a,IncidentTicketRepository b,IncidentHistoryRepository c,TicketRepository d,UserRepository e,IncidentRealtimeService f){this(a,b,c,d,e,f,null);}
 
     @Transactional(readOnly=true)
     public Page<IncidentResponse> findPage(UUID tenantId, UUID userId, boolean privileged, IncidentStatus status,
@@ -60,9 +69,9 @@ public class IncidentService {
                 .map(incident -> toResponse(incident,userId,privileged)).toList();
     }
 
-    @Transactional public IncidentResponse confirm(UUID id,UUID tenantId,UUID actorId){Incident i=get(id,tenantId); User u=user(actorId,tenantId); IncidentStatus old=i.getStatus(); i.confirm(u); history(i,u,"INCIDENT_CONFIRMED","status",old.name(),i.getStatus().name());changed(i); return toResponse(i);}
+    @Transactional public IncidentResponse confirm(UUID id,UUID tenantId,UUID actorId){Incident i=get(id,tenantId); User u=user(actorId,tenantId); IncidentStatus old=i.getStatus(); i.confirm(u); history(i,u,"INCIDENT_CONFIRMED","status",old.name(),i.getStatus().name());notify(i,NotificationEventType.INCIDENT_CONFIRMED,"Incidente confirmado");if(eventPublisher!=null)eventPublisher.publishEvent(new IncidentConfirmedEvent(tenantId,id));changed(i); return toResponse(i);}
     @Transactional public IncidentResponse reject(UUID id,UUID tenantId,UUID actorId){Incident i=get(id,tenantId); User u=user(actorId,tenantId); IncidentStatus old=i.getStatus(); i.reject(); history(i,u,"INCIDENT_REJECTED","status",old.name(),i.getStatus().name());changed(i); return toResponse(i);}
-    @Transactional public IncidentResponse changeStatus(UUID id,UUID tenantId,UUID actorId,IncidentStatus status){Incident i=get(id,tenantId); IncidentStatus old=i.getStatus(); if(old==status)return toResponse(i); User u=user(actorId,tenantId); i.transitionTo(status); history(i,u,status==IncidentStatus.RESOLVED?"INCIDENT_RESOLVED":"STATUS_CHANGED","status",old.name(),status.name());changed(i); return toResponse(i);}
+    @Transactional public IncidentResponse changeStatus(UUID id,UUID tenantId,UUID actorId,IncidentStatus status){Incident i=get(id,tenantId); IncidentStatus old=i.getStatus(); if(old==status)return toResponse(i); User u=user(actorId,tenantId); i.transitionTo(status);if(status==IncidentStatus.RESOLVED)i.stopEscalation(); history(i,u,status==IncidentStatus.RESOLVED?"INCIDENT_RESOLVED":"STATUS_CHANGED","status",old.name(),status.name());if(status==IncidentStatus.RESOLVED)notify(i,NotificationEventType.INCIDENT_RESOLVED,"Incidente resolvido");changed(i); return toResponse(i);}
     @Transactional public IncidentResponse changeSeverity(UUID id,UUID tenantId,UUID actorId,IncidentSeverity severity){Incident i=get(id,tenantId); IncidentSeverity old=i.getSeverity(); if(old==severity)return toResponse(i); User u=user(actorId,tenantId); i.changeSeverity(severity); history(i,u,"SEVERITY_CHANGED","severity",old.name(),severity.name());changed(i); return toResponse(i);}
     @Transactional public IncidentResponse addTicket(UUID id,UUID tenantId,UUID actorId,UUID ticketId){Incident i=get(id,tenantId); User u=user(actorId,tenantId); Ticket t=ticketRepository.findByIdAndTenantId(ticketId,tenantId).orElseThrow(TicketNotFoundException::new); if(!incidentTicketRepository.existsByTenantIdAndIncidentIdAndTicketId(tenantId,id,ticketId)){incidentTicketRepository.save(new IncidentTicket(i,t,IncidentAssociationSource.MANUAL,null));history(i,u,"TICKET_ASSOCIATED","ticketId",null,ticketId.toString());changed(i);}return toResponse(i);}
     @Transactional public IncidentResponse removeTicket(UUID id,UUID tenantId,UUID actorId,UUID ticketId){Incident i=get(id,tenantId);User u=user(actorId,tenantId);IncidentTicket link=incidentTicketRepository.findByTenantIdAndIncidentIdAndTicketId(tenantId,id,ticketId).orElseThrow(TicketNotFoundException::new);incidentTicketRepository.delete(link);history(i,u,"TICKET_REMOVED","ticketId",ticketId.toString(),null);changed(i);return toResponse(i);}
@@ -76,4 +85,5 @@ public class IncidentService {
     private void assertVisible(Incident i,UUID userId,boolean privileged){if(privileged)return;boolean visible=incidentTicketRepository.findAllByTenantIdAndIncidentIdOrderByAssociatedAtAsc(i.getTenant().getId(),i.getId()).stream().anyMatch(link->ticketRepository.findAgentAccessibleById(link.getTicketId(),i.getTenant().getId(),userId).isPresent());if(!visible)throw new AccessDeniedException("Incident is not accessible");}
     private String normalize(String value){return value==null?"":value.trim().toLowerCase(Locale.ROOT);}
     private void changed(Incident incident){realtimeService.publishAfterCommit(incident.getTenant().getId(),incident.getId(),incident.getStatus());}
+    private void notify(Incident i,NotificationEventType type,String title){if(eventPublisher==null)return;UUID manager=userRepository.findSlaEscalationManager(i.getTenant().getId()).map(User::getId).orElse(null);eventPublisher.publishEvent(NotificationRequestedEvent.incident(i.getTenant().getId(),type,i.getId(),title,"O incidente '"+i.getTitle()+"' foi atualizado.",manager==null?List.of():List.of(manager)));}
 }

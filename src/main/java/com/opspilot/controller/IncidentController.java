@@ -31,6 +31,7 @@ import java.util.UUID;
 public class IncidentController {
     private final IncidentService service;
     private final IncidentRealtimeService realtimeService;
+    private final com.opspilot.service.IncidentEscalationService escalationService;
     @GetMapping(value="/stream", produces=MediaType.TEXT_EVENT_STREAM_VALUE) @Operation(summary="Stream tenant incident updates")
     public SseEmitter stream(@AuthenticationPrincipal Jwt jwt){return realtimeService.subscribe(CurrentUser.getTenantId(jwt));}
     @GetMapping @Operation(summary="List incidents with tenant-safe filters and pagination")
@@ -45,6 +46,9 @@ public class IncidentController {
     @PostMapping("/{id}/tickets") @PreAuthorize("hasAnyRole('ADMIN','MANAGER')") @Operation(summary="Manually associate a ticket") public IncidentResponse add(@PathVariable UUID id,@Valid @RequestBody IncidentTicketRequest request,@AuthenticationPrincipal Jwt jwt){return service.addTicket(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),request.ticketId());}
     @DeleteMapping("/{id}/tickets/{ticketId}") @PreAuthorize("hasAnyRole('ADMIN','MANAGER')") @Operation(summary="Remove an incident ticket") public IncidentResponse remove(@PathVariable UUID id,@PathVariable UUID ticketId,@AuthenticationPrincipal Jwt jwt){return service.removeTicket(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),ticketId);}
     @GetMapping("/{id}/history") @Operation(summary="Incident audit timeline") public List<IncidentHistoryResponse> history(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,Authentication auth){return service.history(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),privileged(auth));}
+    @GetMapping("/{id}/escalation") public IncidentEscalationStateResponse escalation(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return escalationService.state(CurrentUser.getTenantId(jwt),id);}
+    @PostMapping("/{id}/acknowledge") public IncidentEscalationStateResponse acknowledge(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return escalationService.acknowledge(CurrentUser.getTenantId(jwt),id,CurrentUser.getUserId(jwt));}
+    @PostMapping("/{id}/escalate") @PreAuthorize("hasAnyRole('ADMIN','MANAGER')") public IncidentEscalationStateResponse escalate(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return escalationService.manual(CurrentUser.getTenantId(jwt),id,CurrentUser.getUserId(jwt));}
     private boolean privileged(Authentication auth){return auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_ADMIN")||a.getAuthority().equals("ROLE_MANAGER"));}
     private void validate(int page,int size,String sort){if(page<0||size<1||size>100||!List.of("created-desc","created-asc","severity-desc").contains(sort))throw new InvalidIncidentQueryException();}
 }

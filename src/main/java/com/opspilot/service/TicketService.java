@@ -7,6 +7,8 @@ import com.opspilot.dto.response.TicketSummaryResponse;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
+import com.opspilot.enums.NotificationEventType;
+import com.opspilot.messaging.event.NotificationRequestedEvent;
 import com.opspilot.exception.*;
 import com.opspilot.mapper.TicketMapper;
 import com.opspilot.messaging.event.TicketCreatedEvent;
@@ -111,6 +113,8 @@ public class TicketService {
                 ticketCreated.getId(),
                 tenantId
         ));
+        applicationEventPublisher.publishEvent(NotificationRequestedEvent.ticket(tenantId, NotificationEventType.TICKET_CREATED,
+                ticketCreated.getId(), "Ticket criado", "O ticket '" + ticketCreated.getTitle() + "' foi criado.", List.of(requesterId)));
         requestCorrelation(ticketCreated, tenantId);
 
         return ticketMapper.toResponse(ticketCreated);
@@ -232,6 +236,9 @@ public class TicketService {
 
         ticketHistoryService.record(ticket, user, "PRIORITY_CHANGED", "priority", oldPriority.name(), priority.name());
 
+        applicationEventPublisher.publishEvent(NotificationRequestedEvent.ticket(tenantId, NotificationEventType.TICKET_PRIORITY_CHANGED,
+                ticketId, "Prioridade alterada", "A prioridade do ticket foi alterada para " + priority + ".", recipients(ticket)));
+
         return ticketMapper.toResponse(ticket);
     }
 
@@ -329,6 +336,8 @@ public class TicketService {
                         ticketId
                 )
         );
+        applicationEventPublisher.publishEvent(NotificationRequestedEvent.ticket(tenantId, NotificationEventType.TICKET_RESOLVED,
+                ticketId, "Ticket resolvido", "O ticket '" + ticket.getTitle() + "' foi resolvido.", recipients(ticket)));
         requestCorrelation(ticket, tenantId);
 
         return ticketMapper.toResponse(ticket);
@@ -362,6 +371,9 @@ public class TicketService {
                 oldAssignee != null ? oldAssignee.getName() : null,
                 assignee.getName()
         );
+
+        applicationEventPublisher.publishEvent(NotificationRequestedEvent.ticket(tenantId, NotificationEventType.TICKET_ASSIGNED,
+                ticketId, "Ticket atribuído", "O ticket '" + ticket.getTitle() + "' foi atribuído a você.", List.of(assigneeUserId)));
 
         return ticketMapper.toResponse(ticket);
     }
@@ -397,6 +409,9 @@ public class TicketService {
                 oldTeam != null ? oldTeam.getName() : null,
                 team.getName()
         );
+
+        applicationEventPublisher.publishEvent(NotificationRequestedEvent.ticket(tenantId, NotificationEventType.TICKET_TEAM_CHANGED,
+                ticketId, "Ticket transferido", "O ticket foi transferido para a equipe " + team.getName() + ".", recipients(ticket)));
 
         return ticketMapper.toResponse(ticket);
     }
@@ -454,5 +469,12 @@ public class TicketService {
     private void requestCorrelation(Ticket ticket, UUID tenantId) {
         applicationEventPublisher.publishEvent(new TicketCorrelationRequestedEvent(
                 ticket.getId(), tenantId));
+    }
+
+    private List<UUID> recipients(Ticket ticket) {
+        java.util.LinkedHashSet<UUID> ids = new java.util.LinkedHashSet<>();
+        ids.add(ticket.getRequester().getId());
+        if (ticket.getAssignedUser() != null) ids.add(ticket.getAssignedUser().getId());
+        return List.copyOf(ids);
     }
 }
