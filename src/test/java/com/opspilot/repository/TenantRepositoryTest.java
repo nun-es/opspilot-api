@@ -22,15 +22,19 @@ class TenantRepositoryTest extends PostgresIntegrationTest {
     void shouldPersistOnlyNameAndUpdateTimestamp() {
         Tenant tenant = tenantRepository.saveAndFlush(new Tenant("Original", "immutable-slug"));
         var id = tenant.getId();
-        Instant createdAt = tenant.getCreatedAt();
-        Instant previousUpdate = tenant.getUpdatedAt();
-        tenant.rename("Updated company");
-        tenantRepository.saveAndFlush(tenant);
+        entityManager.clear();
+
+        Tenant persisted = tenantRepository.findById(id).orElseThrow();
+        Instant createdAt = persisted.getCreatedAt();
+        Instant previousUpdate = persisted.getUpdatedAt();
+        String slug = persisted.getSlug();
+        persisted.rename("Updated company");
+        tenantRepository.saveAndFlush(persisted);
         entityManager.clear();
 
         Tenant reloaded = tenantRepository.findById(id).orElseThrow();
         assertEquals("Updated company", reloaded.getName());
-        assertEquals("immutable-slug", reloaded.getSlug());
+        assertEquals(slug, reloaded.getSlug());
         assertEquals(createdAt, reloaded.getCreatedAt());
         assertTrue(reloaded.getUpdatedAt().isAfter(previousUpdate));
     }
