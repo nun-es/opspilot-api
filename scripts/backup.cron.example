@@ -1,0 +1,5 @@
+# Exemplo desativado. Copie conscientemente esta linha para o crontab do usuário
+# responsável pelo backup, ajuste os caminhos e configure autenticação em ~/.pgpass.
+# Nunca coloque a senha nesta linha ou em arquivos versionados.
+
+0 2 * * * PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=opspilot PGUSER=opspilot BACKUP_DIR=/var/backups/opspilot BACKUP_RETENTION_DAYS=14 /opt/opspilot/scripts/backup-postgres.sh >> /var/log/opspilot-backup.log 2>&1

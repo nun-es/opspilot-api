@@ -12,6 +12,7 @@ O fluxo de tickets inclui histórico de alterações, comentários, atribuição
 
 - Java 21;
 - Spring Boot 4.1.1, Spring Web MVC, Spring Data JPA, Spring Security e OAuth2 Resource Server;
+- Spring Boot Actuator para probes de liveness e readiness;
 - Maven 3.9.16 por meio do Maven Wrapper;
 - PostgreSQL 17 com pgvector;
 - Flyway para versionamento do banco de dados;
@@ -92,6 +93,7 @@ O Docker Compose lê o `.env` automaticamente. Os valores versionados em `.env.e
 | `OLLAMA_MODEL` | Modelo de análise de tickets | `qwen2.5:3b` |
 | `OLLAMA_EMBEDDING_MODEL` | Modelo de embeddings de 768 dimensões | `nomic-embed-text` |
 | `RAG_MIN_SIMILARITY` | Similaridade mínima entre `0` e `1` | `0.75` |
+| `BACKUP_RETENTION_DAYS` | Dias de retenção dos dumps gerados pelo serviço de backup | `14` |
 
 O `.env` está ignorado pelo Git. Não armazene tokens, senhas reais ou outros segredos no `.env.example`.
 
@@ -119,6 +121,8 @@ Serviços expostos:
 | RabbitMQ | `localhost:5672` |
 | RabbitMQ Management | `http://localhost:15672` |
 | Ollama | `http://localhost:11434` |
+
+O container da API só é considerado saudável quando o probe de readiness confirma a aplicação, o PostgreSQL e o RabbitMQ. Consulte o estado com `docker compose ps`.
 
 Para parar os containers mantendo os volumes:
 
@@ -181,6 +185,80 @@ Gerar o pacote sem executar os testes:
 
 O artefato é gerado em `target/opspilot-api-0.0.1-SNAPSHOT.jar`.
 
+## Health checks
+
+O Actuator expõe somente informações de saúde e nunca inclui detalhes internos na resposta anônima:
+
+```bash
+curl --fail http://localhost:8080/actuator/health/liveness
+curl --fail http://localhost:8080/actuator/health/readiness
+```
+
+- **Liveness** responde se o processo Spring está funcionando e não depende de PostgreSQL, RabbitMQ, SMTP ou Ollama.
+- **Readiness** responde `UP` somente quando a aplicação está pronta e as verificações de PostgreSQL e RabbitMQ estão saudáveis. Em indisponibilidade, responde HTTP 503.
+
+Somente `/actuator/health/liveness` e `/actuator/health/readiness` são públicos. O endpoint agregado `/actuator/health` continua protegido por autenticação. SMTP e Ollama não fazem parte de readiness porque não são necessários para aceitar todas as requisições síncronas da API.
+
+## Backup e restauração do PostgreSQL
+
+Os scripts em `scripts/` usam o formato customizado do PostgreSQL, permissões restritas e autenticação via ambiente, arquivo `.pgpass` ou service file. A senha não deve ser passada na linha de comando nem gravada em logs.
+
+### Gerar um backup
+
+Com a infraestrutura do Compose ativa, execute o serviço sob demanda (o profile `backup` não inicia automaticamente):
+
+```bash
+docker compose --profile backup run --rm postgres-backup
+```
+
+O dump validado é salvo em `backups/opspilot_<data-hora-UTC>.dump`. O script grava primeiro um `.partial`, valida o catálogo com `pg_restore --list` e só então faz o rename atômico. Arquivos incompletos são removidos e nunca recebem a extensão final. A retenção considera apenas dumps válidos do banco e usa `BACKUP_RETENTION_DAYS`.
+
+Também é possível usar as ferramentas PostgreSQL instaladas no host:
+
+```bash
+PGHOST=localhost \
+PGPORT=5432 \
+PGDATABASE=opspilot \
+PGUSER=opspilot \
+BACKUP_DIR="$PWD/backups" \
+BACKUP_RETENTION_DAYS=14 \
+./scripts/backup-postgres.sh
+```
+
+Configure a senha em `~/.pgpass` com permissão `0600` ou forneça `PGPASSWORD` somente no ambiente do processo. Use uma versão de `pg_dump` compatível com o servidor PostgreSQL 17; o container de backup já garante essa compatibilidade.
+
+### Restaurar sem sobrescrever dados
+
+O restore recusa bancos com tabelas existentes, valida a disponibilidade do pgvector e não usa `--clean` nem `--create`. Crie deliberadamente um banco vazio com outro nome:
+
+```bash
+set -a
+source .env
+set +a
+
+docker compose exec postgres createdb -U "$POSTGRES_USER" opspilot_restore
+docker compose --profile backup run --rm \
+  -e PGDATABASE=opspilot_restore \
+  -e RESTORE_CONFIRMATION="RESTORE opspilot_restore" \
+  postgres-backup \
+  /scripts/restore-postgres.sh /backups/opspilot_YYYYMMDDTHHMMSSZ.dump
+```
+
+Sem `RESTORE_CONFIRMATION`, o script exige que a frase `RESTORE <banco>` seja digitada interativamente. Se o banco já possuir objetos, a operação é abortada antes do `pg_restore`.
+
+### Validar um backup isoladamente
+
+O comando abaixo cria um banco temporário com nome aleatório, restaura o arquivo em uma única transação, verifica tabelas e pgvector e remove somente esse banco temporário. `--yes` é obrigatório para autorizar esse ciclo isolado:
+
+```bash
+docker compose --profile backup run --rm postgres-backup \
+  /scripts/validate-postgres-backup.sh /backups/opspilot_YYYYMMDDTHHMMSSZ.dump --yes
+```
+
+O arquivo `scripts/backup.cron.example` contém um exemplo desativado de agendamento. Copie-o conscientemente para o crontab do usuário de backup e ajuste caminhos e autenticação; ele não é ativado pelo projeto.
+
+Backups locais não substituem cópias criptografadas em armazenamento externo, testes periódicos de recuperação, monitoramento das execuções e uma política de disaster recovery com RPO/RTO definidos.
+
 ## Documentação da API
 
 Com a aplicação em execução, a interface Swagger UI fica disponível em:
@@ -205,3 +283,25 @@ O workflow **Backend CI** é executado em pushes para `main` e em pull requests 
 4. compila, executa todos os testes e empacota a aplicação.
 
 Os testes de integração usam o Docker disponível no runner do GitHub Actions para criar seus próprios containers. O workflow não usa credenciais privadas nem baixa modelos do Ollama.
+
+## Testes end-to-end e demonstração local
+
+Os testes Playwright ficam no repositório `opspilot-front`. Para os cenários integrados, suba PostgreSQL e RabbitMQ e execute a API sem iniciar consumidores assíncronos; isso evita depender do Ollama e mantém autenticação, autorização, tickets e isolamento de tenants reais:
+
+```bash
+docker compose up -d postgres rabbitmq
+
+set -a
+source .env
+set +a
+
+SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/${POSTGRES_DB}" \
+SPRING_DATASOURCE_USERNAME="${POSTGRES_USER}" \
+SPRING_DATASOURCE_PASSWORD="${POSTGRES_PASSWORD}" \
+SPRING_RABBITMQ_LISTENER_SIMPLE_AUTO_STARTUP=false \
+./mvnw spring-boot:run
+```
+
+Em outro terminal, siga a seção E2E do README do frontend. Cada teste integrado cria sua própria organização e dados, sem usar contas reais. O workflow manual **End-to-end tests** do frontend aceita o branch, tag ou commit do backend a validar.
+
+Para uma demonstração completa, execute `docker compose up --build -d`, aguarde API e modelos ficarem saudáveis e inicie o frontend com `npm run dev`. Crie uma organização inicial pelo Swagger em `POST /api/v1/organizations`, autentique-se pela tela `/login` e então cadastre serviço, política de SLA e tickets pela interface. Essa sequência usa somente dados locais descartáveis; `docker compose down` preserva os volumes.

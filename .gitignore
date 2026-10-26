@@ -31,6 +31,9 @@ build/
 
 ### Environment ###
 .env
+backups/
+*.dump
+*.partial
 
 ### VS Code ###
 .vscode/

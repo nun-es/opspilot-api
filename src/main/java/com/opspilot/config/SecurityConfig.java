@@ -57,6 +57,13 @@ public class SecurityConfig {
                                 .permitAll()
 
                                 .requestMatchers(
+                                        HttpMethod.GET,
+                                        "/actuator/health/liveness",
+                                        "/actuator/health/readiness"
+                                )
+                                .permitAll()
+
+                                .requestMatchers(
                                         "/v3/api-docs/**",
                                         "/swagger-ui.html",
                                         "/swagger-ui/**"
