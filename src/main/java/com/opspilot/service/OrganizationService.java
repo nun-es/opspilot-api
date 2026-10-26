@@ -20,9 +20,9 @@ import com.opspilot.repository.UserRepository;
 import com.opspilot.repository.UserRoleRepository;
 import com.opspilot.util.EmailNormalizer;
 import com.opspilot.util.SlugGenerator;
-import jakarta.transaction.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
@@ -71,7 +71,7 @@ public class OrganizationService {
         return organizationMapper.toResponse(tenantCreated, userCreated);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public TenantResponse findCurrent(UUID tenantId) {
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(TenantNotFoundException::new);

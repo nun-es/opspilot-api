@@ -4,9 +4,9 @@ import com.opspilot.exception.InvalidInvitationException;
 import com.opspilot.model.User;
 import com.opspilot.model.UserInvitation;
 import com.opspilot.repository.UserInvitationRepository;
-import jakarta.transaction.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

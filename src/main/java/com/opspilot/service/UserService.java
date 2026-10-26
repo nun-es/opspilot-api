@@ -15,9 +15,9 @@ import com.opspilot.repository.TenantRepository;
 import com.opspilot.repository.UserRepository;
 import com.opspilot.repository.UserRoleRepository;
 import com.opspilot.util.EmailNormalizer;
-import jakarta.transaction.Transactional;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 import java.util.List;
