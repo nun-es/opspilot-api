@@ -1,2 +1,0 @@
-package com.opspilot.repository;import com.opspilot.model.IncidentEscalationAction;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
-public interface IncidentEscalationActionRepository extends JpaRepository<IncidentEscalationAction,UUID>{List<IncidentEscalationAction>findAllByTenantIdAndIncidentIdOrderByCreatedAtAsc(UUID tenant,UUID incident);boolean existsByTenantIdAndIncidentIdAndLevelNumber(UUID tenant,UUID incident,int level);}

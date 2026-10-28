@@ -1,2 +1,0 @@
-package com.opspilot.dto.response;import java.time.Instant;import java.util.*;
-public record IncidentEscalationStateResponse(UUID policyId,int currentLevel,Instant nextEscalationAt,Instant acknowledgedAt,UUID acknowledgedBy,UUID assignedUserId,UUID assignedTeamId,List<Action>history){public record Action(UUID id,int level,String actionType,String targetType,UUID targetId,UUID executedBy,String detail,Instant createdAt){}}

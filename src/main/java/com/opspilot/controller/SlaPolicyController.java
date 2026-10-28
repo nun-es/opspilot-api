@@ -1,7 +1,6 @@
 package com.opspilot.controller;
 
 import com.opspilot.dto.request.SlaPolicyRequest;
-import com.opspilot.dto.request.SlaCalendarRequest;
 import com.opspilot.dto.response.SlaPolicyResponse;
 import com.opspilot.security.CurrentUser;
 import com.opspilot.service.SlaPolicyService;
@@ -138,15 +137,5 @@ public class SlaPolicyController {
         slaPolicyService.delete(slaPolicyId, CurrentUser.getTenantId(jwt));
 
         return ResponseEntity.noContent().build();
-    }
-
-    @GetMapping("/{slaPolicyId}/calendar")
-    public ResponseEntity<java.util.Map<String, UUID>> calendar(@PathVariable UUID slaPolicyId,@AuthenticationPrincipal Jwt jwt) {
-        java.util.Map<String,UUID> result=new java.util.HashMap<>();result.put("calendarId",slaPolicyService.findCalendar(slaPolicyId, CurrentUser.getTenantId(jwt)));return ResponseEntity.ok(result);
-    }
-
-    @PutMapping("/{slaPolicyId}/calendar")
-    public ResponseEntity<java.util.Map<String, UUID>> calendar(@PathVariable UUID slaPolicyId,@RequestBody SlaCalendarRequest request,@AuthenticationPrincipal Jwt jwt) {
-        java.util.Map<String,UUID> result=new java.util.HashMap<>();result.put("calendarId",slaPolicyService.associateCalendar(slaPolicyId, CurrentUser.getTenantId(jwt), request.calendarId()));return ResponseEntity.ok(result);
     }
 }

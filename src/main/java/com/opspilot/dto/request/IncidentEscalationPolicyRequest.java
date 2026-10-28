@@ -1,2 +1,0 @@
-package com.opspilot.dto.request;import com.opspilot.enums.IncidentSeverity;import jakarta.validation.Valid;import jakarta.validation.constraints.*;import java.util.*;
-public record IncidentEscalationPolicyRequest(@NotBlank@Size(max=100)String name,@NotNull IncidentSeverity severity,UUID teamId,UUID calendarId,boolean stopOnAcknowledge,@NotEmpty@Valid List<Level>levels){public record Level(@Min(1)int levelNumber,@Min(1)int delayMinutes,@NotBlank String targetType,UUID targetUserId,UUID targetTeamId,boolean notifyEmail,boolean notifyInApp,boolean notifyWebhook){}}

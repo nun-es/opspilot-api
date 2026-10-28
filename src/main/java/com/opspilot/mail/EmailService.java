@@ -198,15 +198,6 @@ public class EmailService {
         }
     }
 
-    public void sendNotification(String email,String recipientName,String subject,String body,String resourceType,UUID resourceId) {
-        try { MimeMessage message=mailSender.createMimeMessage(); MimeMessageHelper helper=new MimeMessageHelper(message,"UTF-8");
-            String path="TICKET".equals(resourceType)?"/tickets/":"/incidents/";
-            String url=resourceId==null?frontendUrl:UriComponentsBuilder.fromUriString(frontendUrl).path(path+resourceId).build().toUriString();
-            helper.setFrom(from);helper.setTo(email);helper.setSubject("[OpsPilot] "+subject);
-            helper.setText("<p>Olá, "+HtmlUtils.htmlEscape(recipientName)+".</p><p>"+HtmlUtils.htmlEscape(body)+"</p><p><a href=\""+HtmlUtils.htmlEscape(url)+"\">Abrir no OpsPilot</a></p>",true);mailSender.send(message);
-        } catch(MessagingException e){throw new IllegalStateException("Failed to send notification email",e);}
-    }
-
     private String buildSlaAlertHtml(
             String recipientName,
             UUID ticketId,

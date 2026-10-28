@@ -48,20 +48,21 @@ public class TicketAiAnalysisPersistenceService {
         Ticket ticket = ticketRepository.findByIdAndTenantId(ticketId, tenantId)
                 .orElseThrow(TicketNotFoundException::new);
         TicketAiAnalysis analysis = analysisRepository
-                .findLockedByTicketIdAndTenantId(ticketId, tenantId)
+                .findByTicketIdAndTenantId(ticketId, tenantId)
                 .orElse(null);
 
-        if (analysis != null && (analysis.getStatus() == AiAnalysisStatus.COMPLETED || analysis.getStatus() == AiAnalysisStatus.PROCESSING)) {
+        if (analysis != null && analysis.getStatus() == AiAnalysisStatus.COMPLETED) {
             return Preparation.skip(mapper.toResponse(analysis));
         }
 
         if (analysis == null) {
             analysis = new TicketAiAnalysis(ticket, model);
             analysisRepository.saveAndFlush(analysis);
+        } else if (analysis.getStatus() == AiAnalysisStatus.FAILED) {
+            // A FAILED message only comes back here after an explicit/manual requeue.
+            analysis.retry(model);
+            analysisRepository.saveAndFlush(analysis);
         }
-
-        analysis.startProcessing();
-        analysisRepository.saveAndFlush(analysis);
 
         List<AiTeamOption> teams = teamRepository.findAllByTenantId(tenantId)
                 .stream()
@@ -87,7 +88,7 @@ public class TicketAiAnalysisPersistenceService {
                 .findByTicketIdAndTenantId(ticketId, tenantId)
                 .orElseThrow(TicketAiAnalysisNotFoundException::new);
 
-        if (analysis.getStatus() == AiAnalysisStatus.PROCESSING) {
+        if (analysis.getStatus() == AiAnalysisStatus.PENDING) {
             analysis.complete(
                     result.suggestedPriority(),
                     result.suggestedType(),
@@ -105,18 +106,10 @@ public class TicketAiAnalysisPersistenceService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markFailed(UUID ticketId, UUID tenantId) {
-        markFailed(ticketId, tenantId, null);
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void markFailed(UUID ticketId, UUID tenantId, Throwable failure) {
         analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId)
                 .filter(analysis -> analysis.getStatus() != AiAnalysisStatus.COMPLETED)
                 .ifPresent(analysis -> {
-                    Throwable root = failure;
-                    while (root != null && root.getCause() != null) root = root.getCause();
-                    String type = root instanceof com.opspilot.exception.AiProviderPermanentException ? "PERMANENT" : "TRANSIENT";
-                    analysis.fail(root == null ? "Analysis failed" : root.getMessage(), type);
+                    analysis.fail();
                     analysisRepository.saveAndFlush(analysis);
                 });
     }

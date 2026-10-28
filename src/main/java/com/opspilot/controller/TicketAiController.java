@@ -44,10 +44,4 @@ public class TicketAiController {
     public ResponseEntity<TicketAiAnalysisResponse> rejectSuggestion(@PathVariable UUID ticketId, @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(ticketAiService.rejectSuggestion(ticketId, CurrentUser.getTenantId(jwt)));
     }
-
-    @PostMapping("/retry")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
-    public ResponseEntity<TicketAiAnalysisResponse> retry(@PathVariable UUID ticketId,@AuthenticationPrincipal Jwt jwt) {
-        return ResponseEntity.accepted().body(ticketAiService.retry(ticketId, CurrentUser.getTenantId(jwt)));
-    }
 }

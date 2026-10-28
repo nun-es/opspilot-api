@@ -1,2 +1,0 @@
-package com.opspilot.scheduler;import com.opspilot.service.IncidentEscalationService;import lombok.RequiredArgsConstructor;import org.springframework.scheduling.annotation.Scheduled;import org.springframework.stereotype.Component;
-@Component@RequiredArgsConstructor public class IncidentEscalationScheduler{private final IncidentEscalationService service;@Scheduled(fixedDelayString="${app.incidents.escalation-interval-ms:30000}")public void execute(){service.processDue();}}

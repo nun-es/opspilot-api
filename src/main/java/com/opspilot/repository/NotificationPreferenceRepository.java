@@ -1,2 +1,0 @@
-package com.opspilot.repository;import com.opspilot.enums.NotificationEventType;import com.opspilot.model.NotificationPreference;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
-public interface NotificationPreferenceRepository extends JpaRepository<NotificationPreference,UUID>{Optional<NotificationPreference>findByTenantIdAndUserIdAndEventType(UUID tenant,UUID user,NotificationEventType type);List<NotificationPreference>findAllByTenantIdAndUserId(UUID tenant,UUID user);}

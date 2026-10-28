@@ -68,16 +68,6 @@ public class SlaPolicy implements TenantScoped {
     @Column(name = "managed_service_id", nullable = false, updatable = false)
     private UUID managedServiceId;
 
-    @Column(name = "calendar_id")
-    private UUID calendarId;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumns({
-            @JoinColumn(name = "calendar_id", referencedColumnName = "id", insertable = false, updatable = false),
-            @JoinColumn(name = "tenant_id", referencedColumnName = "tenant_id", insertable = false, updatable = false)
-    })
-    private BusinessCalendar calendar;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumns(
             value = {
@@ -146,13 +136,6 @@ public class SlaPolicy implements TenantScoped {
 
     public void deactivate() {
         this.active = false;
-    }
-
-    public void useCalendar(BusinessCalendar calendar) {
-        validateSameTenant(calendar);
-        this.calendar = calendar;
-        this.calendarId = calendar == null ? null : calendar.getId();
-        this.updatedAt = Instant.now();
     }
 
     public void update(

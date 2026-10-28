@@ -1,2 +1,0 @@
-package com.opspilot.repository;import com.opspilot.model.NotificationIntegration;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
-public interface NotificationIntegrationRepository extends JpaRepository<NotificationIntegration,UUID>{List<NotificationIntegration>findAllByTenantIdOrderByNameAsc(UUID tenant);List<NotificationIntegration>findAllByTenantIdAndEnabledTrue(UUID tenant);Optional<NotificationIntegration>findByIdAndTenantId(UUID id,UUID tenant);}

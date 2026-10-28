@@ -41,7 +41,7 @@ public class TicketAiDeadLetterRecoverer implements MessageRecoverer {
             );
         }
 
-        persistenceService.markFailed(event.ticketId(), event.tenantId(), cause);
+        persistenceService.markFailed(event.ticketId(), event.tenantId());
         log.error(
                 "Ticket AI analysis exhausted retries; sending to DLQ. " +
                         "ticketId={}, tenantId={}",

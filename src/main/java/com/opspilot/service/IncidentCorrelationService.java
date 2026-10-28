@@ -7,10 +7,6 @@ import com.opspilot.enums.TicketStatus;
 import com.opspilot.model.*;
 import com.opspilot.repository.*;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.beans.factory.annotation.Autowired;
-import com.opspilot.enums.NotificationEventType;
-import com.opspilot.messaging.event.NotificationRequestedEvent;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -24,6 +20,7 @@ import java.time.Instant;
 import java.util.*;
 
 @Service
+@RequiredArgsConstructor
 public class IncidentCorrelationService {
     private final TicketRepository ticketRepository;
     private final TicketActiveEmbeddingRepository embeddingRepository;
@@ -32,10 +29,6 @@ public class IncidentCorrelationService {
     private final IncidentHistoryRepository historyRepository;
     private final OllamaEmbeddingProvider embeddingProvider;
     private final IncidentRealtimeService realtimeService;
-    private final ApplicationEventPublisher eventPublisher;
-
-    @Autowired public IncidentCorrelationService(TicketRepository a,TicketActiveEmbeddingRepository b,IncidentRepository c,IncidentTicketRepository d,IncidentHistoryRepository e,OllamaEmbeddingProvider f,IncidentRealtimeService g,ApplicationEventPublisher publisher){ticketRepository=a;embeddingRepository=b;incidentRepository=c;incidentTicketRepository=d;historyRepository=e;embeddingProvider=f;realtimeService=g;eventPublisher=publisher;}
-    public IncidentCorrelationService(TicketRepository a,TicketActiveEmbeddingRepository b,IncidentRepository c,IncidentTicketRepository d,IncidentHistoryRepository e,OllamaEmbeddingProvider f,IncidentRealtimeService g){this(a,b,c,d,e,f,g,null);}
 
     @Value("${app.incidents.correlation.min-similarity:0.80}") private double minSimilarity;
     @Value("${app.incidents.correlation.minimum-tickets:3}") private int minimumTickets;
@@ -104,7 +97,6 @@ public class IncidentCorrelationService {
                     "Possível falha em " + serviceName,
                     "Foram detectados tickets ativos com descrições semanticamente próximas no mesmo intervalo operacional.", explanation));
             historyRepository.save(IncidentHistory.create(created, null, "INCIDENT_SUGGESTED", null, null, null));
-            if(eventPublisher!=null)eventPublisher.publishEvent(NotificationRequestedEvent.incident(tenantId, NotificationEventType.INCIDENT_DETECTED, created.getId(), "Possível incidente detectado", "Tickets semelhantes indicam um possível incidente em " + serviceName + ".", List.of(ticket.getRequester().getId())));
             return created;
         });
 

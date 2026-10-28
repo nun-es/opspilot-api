@@ -13,10 +13,6 @@ import com.opspilot.repository.TicketRepository;
 import com.opspilot.repository.UserRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.beans.factory.annotation.Autowired;
-import com.opspilot.enums.NotificationEventType;
-import com.opspilot.messaging.event.NotificationRequestedEvent;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -29,24 +25,18 @@ public class TicketCommentService {
     private final TicketRepository ticketRepository;
     private final UserRepository userRepository;
     private final TicketCommentMapper ticketCommentMapper;
-    private final ApplicationEventPublisher eventPublisher;
 
-    @Autowired
     public TicketCommentService(
             TicketCommentRepository ticketCommentRepository,
             TicketRepository ticketRepository,
             UserRepository userRepository,
-            TicketCommentMapper ticketCommentMapper,
-            ApplicationEventPublisher eventPublisher
+            TicketCommentMapper ticketCommentMapper
     ) {
         this.ticketCommentRepository = ticketCommentRepository;
         this.ticketRepository = ticketRepository;
         this.userRepository = userRepository;
         this.ticketCommentMapper = ticketCommentMapper;
-        this.eventPublisher = eventPublisher;
     }
-
-    public TicketCommentService(TicketCommentRepository comments,TicketRepository tickets,UserRepository users,TicketCommentMapper mapper){this(comments,tickets,users,mapper,null);}
 
     @Transactional
     @PreAuthorize("!#request.internal() or hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
@@ -72,15 +62,6 @@ public class TicketCommentService {
         if (!request.internal()
                 && !ticket.getRequester().getId().equals(author.getId())) {
             ticket.markFirstResponse();
-        }
-
-        if (!request.internal() && eventPublisher != null) {
-            java.util.LinkedHashSet<UUID> recipients = new java.util.LinkedHashSet<>();
-            recipients.add(ticket.getRequester().getId());
-            if (ticket.getAssignedUser() != null) recipients.add(ticket.getAssignedUser().getId());
-            recipients.remove(authorId);
-            eventPublisher.publishEvent(NotificationRequestedEvent.ticket(tenantId, NotificationEventType.PUBLIC_COMMENT,
-                    ticketId, "Novo comentário", "Há um novo comentário público no ticket '" + ticket.getTitle() + "'.", List.copyOf(recipients)));
         }
 
         return ticketCommentMapper.toResponse(comment);
