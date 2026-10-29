@@ -55,6 +55,14 @@ Ao criar um ticket, a aplicação publica um evento no RabbitMQ depois da confir
 - RAG com até cinco tickets resolvidos semelhantes, filtrados por tenant e similaridade vetorial;
 - filas de retry e dead letter para falhas no processamento de IA e embeddings.
 
+### Copiloto de Contenção de Incidentes
+
+`GET /api/v1/incidents/{id}/containment` retorna indicadores e prioridades calculados a partir dos tickets visíveis ao usuário. Os estados de SLA usam os vencimentos e horários de aviso já gravados nos tickets, os mesmos utilizados pelo monitoramento. O endpoint não chama o modelo de IA.
+
+`POST /api/v1/incidents/{id}/containment/recommendations` solicita até três ações de investigação. A busca histórica reutiliza o RAG de soluções resolvidas e filtra os resultados pelo acesso do usuário antes de enviá-los ao modelo. IDs de evidências retornados pela IA são validados contra esse conjunto. O resultado fica armazenado por usuário e incidente, é reaproveitado enquanto o contexto não muda e expira após 30 minutos. Falhas do provedor retornam o resumo operacional com `analysisStatus=UNAVAILABLE`.
+
+Ambos os endpoints exigem `ADMIN`, `MANAGER` ou `AGENT` e preservam a visibilidade por tenant e por ticket. As recomendações são informativas; nenhuma ação é executada automaticamente.
+
 ## Pré-requisitos
 
 Para executar toda a aplicação com containers:
