@@ -17,6 +17,7 @@ spring:
 
   flyway:
     enabled: true
+    ignore-migration-patterns: "*:missing"
 
   rabbitmq:
     host: ${SPRING_RABBITMQ_HOST:localhost}
