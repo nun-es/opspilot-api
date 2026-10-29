@@ -5,6 +5,7 @@ import com.opspilot.dto.response.*;
 import com.opspilot.enums.*;
 import com.opspilot.security.CurrentUser;
 import com.opspilot.service.IncidentService;
+import com.opspilot.service.IncidentContainmentCopilotService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +31,7 @@ import java.util.UUID;
 @PreAuthorize("hasAnyRole('ADMIN','MANAGER','AGENT')")
 public class IncidentController {
     private final IncidentService service;
+    private final IncidentContainmentCopilotService containmentService;
     private final IncidentRealtimeService realtimeService;
     @GetMapping(value="/stream", produces=MediaType.TEXT_EVENT_STREAM_VALUE) @Operation(summary="Stream tenant incident updates")
     public SseEmitter stream(@AuthenticationPrincipal Jwt jwt){return realtimeService.subscribe(CurrentUser.getTenantId(jwt));}
@@ -37,6 +39,10 @@ public class IncidentController {
     public Page<IncidentResponse> list(@AuthenticationPrincipal Jwt jwt,Authentication auth,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="10")int size,@RequestParam(required=false)IncidentStatus status,@RequestParam(required=false)IncidentSeverity severity,@RequestParam(required=false)String search,@RequestParam(defaultValue="created-desc")String sort){validate(page,size,sort);return service.findPage(CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),privileged(auth),status,severity,search,sort,PageRequest.of(page,size));}
     @GetMapping("/summary") @Operation(summary="Incident counts") public IncidentSummaryResponse summary(@AuthenticationPrincipal Jwt jwt,Authentication auth){return service.summary(CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),privileged(auth));}
     @GetMapping("/{id}") @Operation(summary="Get incident details") public IncidentResponse get(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,Authentication auth){return service.find(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),privileged(auth));}
+    @GetMapping("/{id}/containment") @Operation(summary="Get deterministic incident containment priorities and current recommendations")
+    public IncidentContainmentResponse containment(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,Authentication auth){return containmentService.get(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),privileged(auth));}
+    @PostMapping("/{id}/containment/recommendations") @Operation(summary="Generate incident containment recommendations on demand")
+    public IncidentContainmentResponse generateContainment(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,Authentication auth){return containmentService.generate(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),privileged(auth));}
     @GetMapping("/by-ticket/{ticketId}") @Operation(summary="List incidents related to a ticket") public List<IncidentResponse> byTicket(@PathVariable UUID ticketId,@AuthenticationPrincipal Jwt jwt,Authentication auth){return service.findByTicket(ticketId,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt),privileged(auth));}
     @PostMapping("/{id}/confirm") @PreAuthorize("hasAnyRole('ADMIN','MANAGER')") @Operation(summary="Confirm a suggested incident") public IncidentResponse confirm(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return service.confirm(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt));}
     @PostMapping("/{id}/reject") @PreAuthorize("hasAnyRole('ADMIN','MANAGER')") @Operation(summary="Reject a suggested incident") public IncidentResponse reject(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){return service.reject(id,CurrentUser.getTenantId(jwt),CurrentUser.getUserId(jwt));}
