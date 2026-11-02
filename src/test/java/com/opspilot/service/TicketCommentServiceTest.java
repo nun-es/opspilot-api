@@ -12,6 +12,8 @@ import com.opspilot.model.User;
 import com.opspilot.repository.TicketCommentRepository;
 import com.opspilot.repository.TicketRepository;
 import com.opspilot.repository.UserRepository;
+import com.opspilot.security.ticket.TicketAuthorizationPolicy;
+import com.opspilot.security.ticket.TicketOperation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +46,8 @@ class TicketCommentServiceTest {
     private UserRepository userRepository;
     @Mock
     private TicketCommentMapper ticketCommentMapper;
+    @Mock
+    private TicketAuthorizationPolicy ticketAuthorizationPolicy;
 
     private TicketCommentService ticketCommentService;
 
@@ -53,7 +57,8 @@ class TicketCommentServiceTest {
                 ticketCommentRepository,
                 ticketRepository,
                 userRepository,
-                ticketCommentMapper
+                ticketCommentMapper,
+                ticketAuthorizationPolicy
         );
     }
 
@@ -99,6 +104,8 @@ class TicketCommentServiceTest {
         assertSame(ticket, comment.getTicket());
         assertSame(author, comment.getAuthor());
         assertEquals("Public reply", comment.getContent());
+        verify(ticketAuthorizationPolicy).assertCanModify(
+                ticket, tenantId, authorId, TicketOperation.UPDATE_DETAILS);
         verify(ticket).markFirstResponse();
     }
 
@@ -152,6 +159,7 @@ class TicketCommentServiceTest {
         );
 
         assertSame(expected, actual);
+        verify(ticketAuthorizationPolicy).assertCanView(ticket, tenantId);
         verify(ticketCommentRepository)
                 .findAllByTicketIdAndTenant_IdOrderByCreatedAtAsc(ticketId, tenantId);
     }

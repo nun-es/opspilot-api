@@ -8,6 +8,7 @@ import com.opspilot.integration.PostgresIntegrationTest;
 import com.opspilot.model.ManagedService;
 import com.opspilot.model.SlaPolicy;
 import com.opspilot.model.Team;
+import com.opspilot.model.TeamMember;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.Ticket;
 import com.opspilot.model.User;
@@ -20,6 +21,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -40,6 +42,8 @@ class TicketRepositoryTest extends PostgresIntegrationTest {
     private ManagedServiceRepository managedServiceRepository;
     @Autowired
     private TeamRepository teamRepository;
+    @Autowired
+    private TeamMemberRepository teamMemberRepository;
     @Autowired
     private SlaPolicyRepository slaPolicyRepository;
     @Autowired
@@ -166,5 +170,61 @@ class TicketRepositoryTest extends PostgresIntegrationTest {
         assertEquals(12, summary.getTotal());
         assertEquals(8, summary.getActive());
         assertEquals(4, summary.getUrgent());
+    }
+
+    @Test
+    void shouldScopeCustomerAndAgentQueriesWithinTheOrganization() {
+        Tenant tenant = tenantRepository.saveAndFlush(
+                new Tenant("Access tenant", "ticket-access"));
+        Tenant otherTenant = tenantRepository.saveAndFlush(
+                new Tenant("Other access tenant", "ticket-access-other"));
+        User customer = userRepository.saveAndFlush(new User(
+                tenant, "Customer", "customer@access.example", "hash", UserStatus.ACTIVE));
+        User anotherCustomer = userRepository.saveAndFlush(new User(
+                tenant, "Another customer", "customer2@access.example", "hash", UserStatus.ACTIVE));
+        User agent = userRepository.saveAndFlush(new User(
+                tenant, "Agent", "agent@access.example", "hash", UserStatus.ACTIVE));
+        User outsider = userRepository.saveAndFlush(new User(
+                otherTenant, "Outsider", "outsider@access.example", "hash", UserStatus.ACTIVE));
+        Team team = teamRepository.saveAndFlush(new Team(tenant, "Access team", null));
+        teamMemberRepository.saveAndFlush(new TeamMember(team, agent));
+
+        Ticket requested = ticketRepository.save(new Ticket(
+                customer, "Customer ticket", "Details", TicketType.QUESTION, TicketPriority.LOW));
+        Ticket direct = new Ticket(
+                anotherCustomer, "Direct assignment", "Details", TicketType.INCIDENT, TicketPriority.HIGH);
+        direct.assignTo(agent);
+        ticketRepository.save(direct);
+        Ticket teamAssigned = new Ticket(
+                anotherCustomer, "Team assignment", "Details", TicketType.PROBLEM, TicketPriority.CRITICAL);
+        teamAssigned.assignTo(team);
+        ticketRepository.save(teamAssigned);
+        ticketRepository.save(new Ticket(
+                outsider, "Other tenant ticket", "Details", TicketType.INCIDENT, TicketPriority.HIGH));
+        ticketRepository.flush();
+        entityManager.clear();
+
+        var customerPage = ticketRepository.findAccessiblePageIds(
+                tenant.getId(), customer.getId(), "REQUESTED", null, null, null,
+                "", "", "created-desc", PageRequest.of(0, 10));
+        assertEquals(List.of(requested.getId()), customerPage.getContent());
+        assertEquals(1, customerPage.getTotalElements());
+
+        var agentPage = ticketRepository.findAccessiblePageIds(
+                tenant.getId(), agent.getId(), "ASSIGNED", null, null, null,
+                "", "", "created-desc", PageRequest.of(0, 10));
+        assertEquals(2, agentPage.getTotalElements());
+        assertTrue(agentPage.getContent().containsAll(List.of(direct.getId(), teamAssigned.getId())));
+
+        var customerSummary = ticketRepository.summarizeAccessible(
+                tenant.getId(), customer.getId(), "REQUESTED");
+        assertEquals(1, customerSummary.getTotal());
+        var agentSummary = ticketRepository.summarizeAccessible(
+                tenant.getId(), agent.getId(), "ASSIGNED");
+        assertEquals(2, agentSummary.getTotal());
+
+        assertTrue(ticketRepository.findAccessiblePageIds(
+                otherTenant.getId(), customer.getId(), "REQUESTED", null, null, null,
+                "", "", "created-desc", PageRequest.of(0, 10)).isEmpty());
     }
 }

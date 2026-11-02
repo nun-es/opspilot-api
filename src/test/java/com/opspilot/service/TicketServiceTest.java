@@ -26,6 +26,9 @@ import com.opspilot.repository.SlaPolicyRepository;
 import com.opspilot.repository.TeamRepository;
 import com.opspilot.repository.TicketRepository;
 import com.opspilot.repository.UserRepository;
+import com.opspilot.security.ticket.TicketAccess;
+import com.opspilot.security.ticket.TicketAccessScope;
+import com.opspilot.security.ticket.TicketAuthorizationPolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -74,6 +78,8 @@ class TicketServiceTest {
     private TicketHistoryService ticketHistoryService;
     @Mock
     private ApplicationEventPublisher applicationEventPublisher;
+    @Mock
+    private TicketAuthorizationPolicy ticketAuthorizationPolicy;
 
     private TicketService ticketService;
 
@@ -87,8 +93,12 @@ class TicketServiceTest {
                 slaPolicyRepository,
                 ticketMapper,
                 ticketHistoryService,
-                applicationEventPublisher
+                applicationEventPublisher,
+                ticketAuthorizationPolicy
         );
+        lenient().when(ticketAuthorizationPolicy.currentAccess(any(UUID.class)))
+                .thenAnswer(invocation -> new TicketAccess(
+                        UUID.randomUUID(), TicketAccessScope.ORGANIZATION));
     }
 
     @Test
@@ -305,6 +315,34 @@ class TicketServiceTest {
 
         assertTrue(ticketService.findPage(tenantId, null, null, null, null, "created-desc", pageable).isEmpty());
         verify(ticketRepository).findPageIds(tenantId, null, null, null, "", "", "created-desc", pageable);
+    }
+
+    @Test
+    void shouldUseRequesterScopeForCustomerListAndSummary() {
+        UUID tenantId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        var pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+        when(ticketAuthorizationPolicy.currentAccess(tenantId))
+                .thenReturn(new TicketAccess(customerId, TicketAccessScope.REQUESTED));
+        when(ticketRepository.findAccessiblePageIds(
+                tenantId, customerId, "REQUESTED", null, null, null,
+                "", "", "created-desc", pageable))
+                .thenReturn(org.springframework.data.domain.Page.empty(pageable));
+        var projection = mock(com.opspilot.repository.TicketSummaryProjection.class);
+        when(ticketRepository.summarizeAccessible(tenantId, customerId, "REQUESTED"))
+                .thenReturn(projection);
+
+        assertTrue(ticketService.findPage(
+                tenantId, null, null, null, null, "created-desc", pageable).isEmpty());
+        ticketService.summarize(tenantId);
+
+        verify(ticketRepository).findAccessiblePageIds(
+                tenantId, customerId, "REQUESTED", null, null, null,
+                "", "", "created-desc", pageable);
+        verify(ticketRepository).summarizeAccessible(tenantId, customerId, "REQUESTED");
+        verify(ticketRepository, never()).findPageIds(
+                any(), any(), any(), any(), any(), any(), any(), any());
+        verify(ticketRepository, never()).summarize(any());
     }
 
     @Test

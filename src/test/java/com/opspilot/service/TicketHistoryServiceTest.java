@@ -9,6 +9,7 @@ import com.opspilot.model.TicketHistory;
 import com.opspilot.model.User;
 import com.opspilot.repository.TicketHistoryRepository;
 import com.opspilot.repository.TicketRepository;
+import com.opspilot.security.ticket.TicketAuthorizationPolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +39,8 @@ class TicketHistoryServiceTest {
     private TicketRepository ticketRepository;
     @Mock
     private TicketHistoryMapper ticketHistoryMapper;
+    @Mock
+    private TicketAuthorizationPolicy ticketAuthorizationPolicy;
 
     private TicketHistoryService ticketHistoryService;
 
@@ -46,7 +49,8 @@ class TicketHistoryServiceTest {
         ticketHistoryService = new TicketHistoryService(
                 ticketHistoryRepository,
                 ticketRepository,
-                ticketHistoryMapper
+                ticketHistoryMapper,
+                ticketAuthorizationPolicy
         );
     }
 
@@ -112,6 +116,7 @@ class TicketHistoryServiceTest {
 
         assertSame(expected, actual);
         verify(ticketRepository).findByIdAndTenantId(ticketId, tenantId);
+        verify(ticketAuthorizationPolicy).assertCanView(ticket, tenantId);
         verify(ticketHistoryRepository).findAllByTicketIdAndTenant_IdOrderByCreatedAtAsc(
                 ticketId, tenantId
         );
