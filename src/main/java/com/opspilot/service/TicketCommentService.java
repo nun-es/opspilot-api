@@ -11,6 +11,8 @@ import com.opspilot.model.User;
 import com.opspilot.repository.TicketCommentRepository;
 import com.opspilot.repository.TicketRepository;
 import com.opspilot.repository.UserRepository;
+import com.opspilot.security.ticket.TicketAuthorizationPolicy;
+import com.opspilot.security.ticket.TicketOperation;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,17 +27,20 @@ public class TicketCommentService {
     private final TicketRepository ticketRepository;
     private final UserRepository userRepository;
     private final TicketCommentMapper ticketCommentMapper;
+    private final TicketAuthorizationPolicy ticketAuthorizationPolicy;
 
     public TicketCommentService(
             TicketCommentRepository ticketCommentRepository,
             TicketRepository ticketRepository,
             UserRepository userRepository,
-            TicketCommentMapper ticketCommentMapper
+            TicketCommentMapper ticketCommentMapper,
+            TicketAuthorizationPolicy ticketAuthorizationPolicy
     ) {
         this.ticketCommentRepository = ticketCommentRepository;
         this.ticketRepository = ticketRepository;
         this.userRepository = userRepository;
         this.ticketCommentMapper = ticketCommentMapper;
+        this.ticketAuthorizationPolicy = ticketAuthorizationPolicy;
     }
 
     @Transactional
@@ -47,6 +52,8 @@ public class TicketCommentService {
             TicketCommentRequest request
     ) {
         Ticket ticket = findTicketByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, authorId, TicketOperation.UPDATE_DETAILS);
         User author = userRepository.findByIdAndTenantId(authorId, tenantId)
                 .orElseThrow(UserNotFoundException::new);
 
@@ -74,7 +81,8 @@ public class TicketCommentService {
             UUID tenantId,
             boolean includeInternal
     ) {
-        findTicketByIdAndTenant(ticketId, tenantId);
+        Ticket ticket = findTicketByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanView(ticket, tenantId);
 
         return ticketCommentMapper.toResponseList(
                 includeInternal

@@ -8,6 +8,7 @@ import com.opspilot.model.TicketHistory;
 import com.opspilot.model.User;
 import com.opspilot.repository.TicketHistoryRepository;
 import com.opspilot.repository.TicketRepository;
+import com.opspilot.security.ticket.TicketAuthorizationPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,11 +21,18 @@ public class TicketHistoryService {
     private final TicketHistoryRepository ticketHistoryRepository;
     private final TicketRepository ticketRepository;
     private final TicketHistoryMapper ticketHistoryMapper;
+    private final TicketAuthorizationPolicy ticketAuthorizationPolicy;
 
-    public TicketHistoryService(TicketHistoryRepository ticketHistoryRepository, TicketRepository ticketRepository, TicketHistoryMapper ticketHistoryMapper) {
+    public TicketHistoryService(
+            TicketHistoryRepository ticketHistoryRepository,
+            TicketRepository ticketRepository,
+            TicketHistoryMapper ticketHistoryMapper,
+            TicketAuthorizationPolicy ticketAuthorizationPolicy
+    ) {
         this.ticketHistoryRepository = ticketHistoryRepository;
         this.ticketRepository = ticketRepository;
         this.ticketHistoryMapper = ticketHistoryMapper;
+        this.ticketAuthorizationPolicy = ticketAuthorizationPolicy;
     }
 
     @Transactional
@@ -36,8 +44,9 @@ public class TicketHistoryService {
 
     @Transactional(readOnly = true)
     public List<TicketHistoryResponse> findAllByTicket(UUID ticketId, UUID tenantId) {
-        ticketRepository.findByIdAndTenantId(ticketId, tenantId)
+        Ticket ticket = ticketRepository.findByIdAndTenantId(ticketId, tenantId)
                 .orElseThrow(TicketNotFoundException::new);
+        ticketAuthorizationPolicy.assertCanView(ticket, tenantId);
 
         List<TicketHistory> histories = ticketHistoryRepository.findAllByTicketIdAndTenant_IdOrderByCreatedAtAsc(ticketId, tenantId);
 

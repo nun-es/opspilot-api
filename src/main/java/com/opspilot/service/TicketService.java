@@ -14,6 +14,10 @@ import com.opspilot.messaging.event.TicketCorrelationRequestedEvent;
 import com.opspilot.messaging.event.TicketResolvedEvent;
 import com.opspilot.model.*;
 import com.opspilot.repository.*;
+import com.opspilot.security.ticket.TicketAccess;
+import com.opspilot.security.ticket.TicketAccessScope;
+import com.opspilot.security.ticket.TicketAuthorizationPolicy;
+import com.opspilot.security.ticket.TicketOperation;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -38,6 +42,7 @@ public class TicketService {
     private final TicketMapper ticketMapper;
     private final TicketHistoryService ticketHistoryService;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final TicketAuthorizationPolicy ticketAuthorizationPolicy;
 
     public TicketService(
             TicketRepository ticketRepository,
@@ -47,7 +52,8 @@ public class TicketService {
             SlaPolicyRepository slaPolicyRepository,
             TicketMapper ticketMapper,
             TicketHistoryService ticketHistoryService,
-            ApplicationEventPublisher applicationEventPublisher
+            ApplicationEventPublisher applicationEventPublisher,
+            TicketAuthorizationPolicy ticketAuthorizationPolicy
     ) {
         this.ticketRepository = ticketRepository;
         this.userRepository = userRepository;
@@ -57,6 +63,7 @@ public class TicketService {
         this.ticketMapper = ticketMapper;
         this.ticketHistoryService = ticketHistoryService;
         this.applicationEventPublisher = applicationEventPublisher;
+        this.ticketAuthorizationPolicy = ticketAuthorizationPolicy;
     }
 
     @Transactional
@@ -65,6 +72,7 @@ public class TicketService {
             UUID tenantId,
             UUID requesterId
     ) {
+        ticketAuthorizationPolicy.assertCanCreate(tenantId, requesterId);
         User requester = userRepository.findByIdAndTenantId(requesterId, tenantId)
                 .orElseThrow(UserNotFoundException::new);
 
@@ -119,9 +127,15 @@ public class TicketService {
     @Transactional(readOnly = true)
     public Page<TicketResponse> findPage(UUID tenantId, TicketStatus status, TicketPriority priority,
                                          UUID teamId, String search, String sort, Pageable pageable) {
+        TicketAccess access = ticketAuthorizationPolicy.currentAccess(tenantId);
         String normalized = search == null ? "" : search.trim().toLowerCase(java.util.Locale.ROOT);
         String identifier = normalized.replaceFirst("^#", "").replace("-", "");
-        Page<UUID> ids = ticketRepository.findPageIds(tenantId,
+        Page<UUID> ids = access.scope() == TicketAccessScope.ORGANIZATION
+                ? ticketRepository.findPageIds(tenantId,
+                status == null ? null : status.name(), priority == null ? null : priority.name(),
+                teamId, normalized, identifier, sort, pageable)
+                : ticketRepository.findAccessiblePageIds(
+                tenantId, access.userId(), access.scope().name(),
                 status == null ? null : status.name(), priority == null ? null : priority.name(),
                 teamId, normalized, identifier, sort, pageable);
         if (ids.isEmpty()) {
@@ -136,13 +150,19 @@ public class TicketService {
 
     @Transactional(readOnly = true)
     public TicketSummaryResponse summarize(UUID tenantId) {
-        var summary = ticketRepository.summarize(tenantId);
+        TicketAccess access = ticketAuthorizationPolicy.currentAccess(tenantId);
+        var summary = access.scope() == TicketAccessScope.ORGANIZATION
+                ? ticketRepository.summarize(tenantId)
+                : ticketRepository.summarizeAccessible(
+                tenantId, access.userId(), access.scope().name());
         return new TicketSummaryResponse(summary.getTotal(), summary.getActive(), summary.getUrgent());
     }
 
     @Transactional(readOnly = true)
     public TicketResponse findTicketById(UUID ticketId, UUID tenantId) {
-        return ticketMapper.toResponse(findByIdAndTenant(ticketId, tenantId));
+        Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanView(ticket, tenantId);
+        return ticketMapper.toResponse(ticket);
     }
 
     @Transactional
@@ -153,6 +173,8 @@ public class TicketService {
             UpdateTicketRequest request
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, userId, TicketOperation.UPDATE_DETAILS);
         User actor = findUserByIdAndTenant(userId, tenantId);
 
         String oldTitle = ticket.getTitle();
@@ -211,6 +233,8 @@ public class TicketService {
             TicketPriority priority
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, userId, TicketOperation.MANAGE_WORKFLOW);
         ticket.assertEditable();
 
         TicketPriority oldPriority = ticket.getPriority();
@@ -249,6 +273,8 @@ public class TicketService {
         }
 
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, userId, TicketOperation.MANAGE_WORKFLOW);
         TicketStatus oldStatus = ticket.getStatus();
 
         if (oldStatus == status) {
@@ -291,6 +317,8 @@ public class TicketService {
             String resolutionDescription
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, userId, TicketOperation.MANAGE_WORKFLOW);
         User actor = findUserByIdAndTenant(userId, tenantId);
 
         TicketStatus oldStatus = ticket.getStatus();
@@ -342,6 +370,8 @@ public class TicketService {
             UUID assigneeUserId
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, actorUserId, TicketOperation.ASSIGN);
         ticket.assertEditable();
         User actor = findUserByIdAndTenant(actorUserId, tenantId);
         User assignee = findUserByIdAndTenant(assigneeUserId, tenantId);
@@ -374,6 +404,8 @@ public class TicketService {
             UUID teamId
     ) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, userId, TicketOperation.ASSIGN);
         ticket.assertEditable();
 
         User actor = findUserByIdAndTenant(userId, tenantId);
@@ -404,6 +436,8 @@ public class TicketService {
     @Transactional
     public TicketResponse changeType(UUID ticketId, UUID tenantId, UUID userId, TicketType type) {
         Ticket ticket = findByIdAndTenant(ticketId, tenantId);
+        ticketAuthorizationPolicy.assertCanModify(
+                ticket, tenantId, userId, TicketOperation.MANAGE_WORKFLOW);
         ticket.assertEditable();
 
         TicketType oldType = ticket.getType();
