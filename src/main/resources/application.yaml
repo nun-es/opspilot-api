@@ -41,6 +41,15 @@ spring:
             enable: true
 
 app:
+  outbox:
+    scheduling-enabled: ${OUTBOX_SCHEDULING_ENABLED:true}
+    publish-interval-ms: ${OUTBOX_PUBLISH_INTERVAL_MS:1000}
+    batch-size: ${OUTBOX_BATCH_SIZE:100}
+    publisher-confirm-timeout: ${OUTBOX_PUBLISHER_CONFIRM_TIMEOUT:5s}
+    retry:
+      initial-interval: ${OUTBOX_RETRY_INITIAL_INTERVAL:1s}
+      multiplier: ${OUTBOX_RETRY_MULTIPLIER:2.0}
+      max-interval: ${OUTBOX_RETRY_MAX_INTERVAL:1m}
   sla:
     monitor-interval-ms: ${SLA_MONITOR_INTERVAL_MS:60000}
     publish-interval-ms: ${SLA_PUBLISH_INTERVAL_MS:30000}

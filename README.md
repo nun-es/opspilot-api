@@ -29,7 +29,8 @@ O fluxo de tickets inclui histórico de alterações, comentários, atribuição
 flowchart LR
     Client[Cliente HTTP] --> API[Spring Boot API]
     API --> DB[(PostgreSQL + pgvector)]
-    API -->|eventos após commit| MQ[RabbitMQ]
+    DB -->|Transactional Outbox| Publisher[Publicador com retry]
+    Publisher --> MQ[RabbitMQ]
     MQ --> AI[Consumidores de análise e embeddings]
     AI --> Ollama[Ollama]
     AI --> DB
@@ -38,7 +39,7 @@ flowchart LR
 
 A API REST concentra autenticação, autorização e regras de negócio. Os dados de domínio possuem `tenant_id`, e as consultas usam o tenant presente no JWT para limitar o acesso à organização autenticada. O Flyway aplica as migrations na inicialização e o Hibernate valida o schema.
 
-Ao criar um ticket, a aplicação publica um evento no RabbitMQ depois da confirmação da transação. Um consumidor consulta tickets resolvidos semelhantes com pgvector, envia o contexto ao Ollama e persiste a sugestão. Ao resolver um ticket, outro fluxo assíncrono gera e armazena seu embedding. Convites de usuários também são enviados por uma fila dedicada.
+Ao criar um ticket, a aplicação grava o evento na tabela `outbox_events` na mesma transação. Um publicador bloqueia lotes pendentes com `SKIP LOCKED`, envia mensagens persistentes ao RabbitMQ, aguarda a confirmação do broker e repete falhas com backoff exponencial. A entrega é *at least once*: o identificador estável do Outbox segue no `messageId`, e a análise de IA é idempotente por ticket. O consumidor consulta tickets resolvidos semelhantes com pgvector, envia o contexto ao Ollama e persiste a sugestão. Ao resolver um ticket, outro fluxo assíncrono gera e armazena seu embedding. Convites de usuários também são enviados por uma fila dedicada.
 
 ## Funcionalidades
 
@@ -94,6 +95,9 @@ O Docker Compose lê o `.env` automaticamente. Os valores versionados em `.env.e
 | `POSTGRES_PASSWORD` | Senha do PostgreSQL | `change-me-local-only` |
 | `RABBIT_USER` | Usuário do RabbitMQ | `opspilot` |
 | `RABBIT_PASS` | Senha do RabbitMQ | `change-me-local-only` |
+| `OUTBOX_PUBLISH_INTERVAL_MS` | Intervalo do publicador de eventos pendentes | `1000` |
+| `OUTBOX_BATCH_SIZE` | Quantidade máxima de eventos por lote | `100` |
+| `OUTBOX_PUBLISHER_CONFIRM_TIMEOUT` | Espera máxima pela confirmação do RabbitMQ | `5s` |
 | `MAIL_USERNAME` | Usuário e remetente SMTP | `dev@example.com` |
 | `MAIL_PASSWORD` | Senha da conta SMTP | `not-a-real-password` |
 | `APP_FRONTEND_URL` | URL usada nos links de ativação | `http://localhost:3000` |

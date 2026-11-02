@@ -1,7 +1,8 @@
 package com.opspilot.messaging.listener;
 
 import com.opspilot.messaging.event.TicketCreatedEvent;
-import com.opspilot.messaging.producer.TicketCreatedProducer;
+import com.opspilot.model.OutboxEvent;
+import com.opspilot.repository.OutboxEventRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -9,21 +10,18 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Component
 public class TicketCreatedEventListener {
 
-    private final TicketCreatedProducer ticketCreatedProducer;
+    private final OutboxEventRepository outboxEventRepository;
 
     public TicketCreatedEventListener(
-            TicketCreatedProducer ticketCreatedProducer
+            OutboxEventRepository outboxEventRepository
     ) {
-        this.ticketCreatedProducer = ticketCreatedProducer;
+        this.outboxEventRepository = outboxEventRepository;
     }
 
     @TransactionalEventListener(
-            phase = TransactionPhase.AFTER_COMMIT
+            phase = TransactionPhase.BEFORE_COMMIT
     )
     public void handle(TicketCreatedEvent event) {
-        ticketCreatedProducer.publish(
-                event.ticketId(),
-                event.tenantId()
-        );
+        outboxEventRepository.save(OutboxEvent.ticketCreated(event));
     }
 }

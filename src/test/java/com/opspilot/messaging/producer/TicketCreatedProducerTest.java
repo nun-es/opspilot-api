@@ -8,8 +8,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.amqp.AmqpException;
+import org.springframework.amqp.core.MessagePostProcessor;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
 import java.util.UUID;
 
 import static com.opspilot.messaging.config.RabbitConfig.OPSPILOT_EXCHANGE;
@@ -18,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,41 +35,80 @@ class TicketCreatedProducerTest {
     private TicketCreatedProducer producer;
 
     @Test
-    void shouldPublishTicketAndTenantToCreatedTicketRoute() {
+    void shouldPublishPersistentTraceableEventAfterBrokerAck() {
+        ReflectionTestUtils.setField(
+                producer,
+                "publisherConfirmTimeout",
+                Duration.ofSeconds(1)
+        );
+        UUID eventId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         UUID tenantId = UUID.randomUUID();
+        TicketCreatedEvent event = new TicketCreatedEvent(ticketId, tenantId);
+        acknowledgePublish(true);
 
-        producer.publish(ticketId, tenantId);
+        producer.publish(eventId, event);
 
         ArgumentCaptor<TicketCreatedEvent> captor = ArgumentCaptor.forClass(
                 TicketCreatedEvent.class
         );
+        ArgumentCaptor<MessagePostProcessor> postProcessor =
+                ArgumentCaptor.forClass(MessagePostProcessor.class);
         verify(rabbitTemplate).convertAndSend(
                 eq(OPSPILOT_EXCHANGE),
                 eq(TICKET_CREATED_ROUTING_KEY),
-                captor.capture()
+                captor.capture(),
+                postProcessor.capture(),
+                any(CorrelationData.class)
         );
         assertEquals(ticketId, captor.getValue().ticketId());
         assertEquals(tenantId, captor.getValue().tenantId());
+        var message = new org.springframework.amqp.core.Message(new byte[0]);
+        postProcessor.getValue().postProcessMessage(message);
+        assertEquals(eventId.toString(), message.getMessageProperties().getMessageId());
+        assertEquals(eventId.toString(), message.getMessageProperties().getCorrelationId());
     }
 
     @Test
-    void shouldPropagateBrokerFailure() {
+    void shouldPropagateBrokerNack() {
+        ReflectionTestUtils.setField(
+                producer,
+                "publisherConfirmTimeout",
+                Duration.ofSeconds(1)
+        );
+        UUID eventId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         UUID tenantId = UUID.randomUUID();
-        doThrow(new AmqpException("broker unavailable"))
-                .when(rabbitTemplate)
-                .convertAndSend(
-                        eq(OPSPILOT_EXCHANGE),
-                        eq(TICKET_CREATED_ROUTING_KEY),
-                        any(TicketCreatedEvent.class)
-                );
+        acknowledgePublish(false);
 
         AmqpException exception = assertThrows(
                 AmqpException.class,
-                () -> producer.publish(ticketId, tenantId)
+                () -> producer.publish(
+                        eventId,
+                        new TicketCreatedEvent(ticketId, tenantId)
+                )
         );
 
-        assertEquals("broker unavailable", exception.getMessage());
+        assertEquals(
+                "Broker rejected outbox event " + eventId + ": broker nack",
+                exception.getMessage()
+        );
+    }
+
+    private void acknowledgePublish(boolean ack) {
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(4);
+            correlation.getFuture().complete(new CorrelationData.Confirm(
+                    ack,
+                    ack ? null : "broker nack"
+            ));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(
+                any(String.class),
+                any(String.class),
+                any(TicketCreatedEvent.class),
+                any(MessagePostProcessor.class),
+                any(CorrelationData.class)
+        );
     }
 }

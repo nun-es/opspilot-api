@@ -1,7 +1,8 @@
 package com.opspilot.messaging.listener;
 
 import com.opspilot.messaging.event.TicketCreatedEvent;
-import com.opspilot.messaging.producer.TicketCreatedProducer;
+import com.opspilot.model.OutboxEvent;
+import com.opspilot.repository.OutboxEventRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -10,41 +11,35 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.UUID;
 
+import org.mockito.ArgumentCaptor;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class TicketCreatedEventListenerTest {
 
     @Mock
-    private TicketCreatedProducer producer;
+    private OutboxEventRepository repository;
 
     @InjectMocks
     private TicketCreatedEventListener listener;
 
     @Test
-    void shouldPublishCreatedTicketAfterReceivingDomainEvent() {
+    void shouldStoreCreatedTicketInOutboxBeforeCommit() {
         TicketCreatedEvent event = event();
 
         listener.handle(event);
 
-        verify(producer).publish(event.ticketId(), event.tenantId());
-    }
-
-    @Test
-    void shouldPropagatePublishingFailure() {
-        TicketCreatedEvent event = event();
-        doThrow(new IllegalStateException("broker unavailable"))
-                .when(producer).publish(event.ticketId(), event.tenantId());
-
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
-                () -> listener.handle(event)
+        ArgumentCaptor<OutboxEvent> captor = ArgumentCaptor.forClass(
+                OutboxEvent.class
         );
-
-        assertEquals("broker unavailable", exception.getMessage());
+        verify(repository).save(captor.capture());
+        OutboxEvent stored = captor.getValue();
+        assertEquals(OutboxEvent.TICKET_CREATED, stored.getEventType());
+        assertEquals(event.ticketId(), stored.getAggregateId());
+        assertEquals(event.tenantId(), stored.getTenantId());
+        assertEquals(event, stored.toTicketCreatedEvent());
     }
 
     private TicketCreatedEvent event() {
