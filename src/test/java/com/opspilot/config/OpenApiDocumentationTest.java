@@ -25,6 +25,7 @@ import com.opspilot.service.TicketSlaAlertService;
 import com.opspilot.service.UserInvitationService;
 import com.opspilot.service.UserService;
 import com.opspilot.service.ProfileService;
+import com.opspilot.service.IncidentContainmentCopilotService;
 import com.opspilot.service.IncidentService;
 import com.opspilot.service.IncidentRealtimeService;
 import org.junit.jupiter.api.Test;
@@ -107,6 +108,8 @@ class OpenApiDocumentationTest {
     private DashboardService dashboardService;
     @MockitoBean
     private IncidentService incidentService;
+    @MockitoBean
+    private IncidentContainmentCopilotService incidentContainmentCopilotService;
     @MockitoBean
     private IncidentRealtimeService incidentRealtimeService;
     @MockitoBean
@@ -235,6 +238,8 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/team'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/incidents'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/containment'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/containment/recommendations'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/confirm'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/reject'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/incidents/{id}/status'].patch").exists())
