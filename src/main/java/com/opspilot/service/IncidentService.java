@@ -29,35 +29,42 @@ public class IncidentService {
             IncidentSeverity severity, String search, String sort, Pageable pageable) {
         Page<UUID> ids=incidentRepository.findPageIds(tenantId,userId,privileged,status==null?null:status.name(),
                 severity==null?null:severity.name(),normalize(search),sort,pageable);
+        if(ids.isEmpty()) return new PageImpl<>(List.of(),pageable,ids.getTotalElements());
         Map<UUID,Incident> incidents=incidentRepository.findByTenantIdAndIdIn(tenantId,ids.getContent()).stream()
                 .collect(Collectors.toMap(Incident::getId, Function.identity()));
+        Map<UUID,List<IncidentTicketView>> tickets=responseLinks(tenantId,ids.getContent(),userId,privileged);
         List<IncidentResponse> content=ids.getContent().stream().map(incidents::get)
-                .map(incident -> toResponse(incident, userId, privileged)).toList();
+                .map(incident -> toResponse(incident,tickets.getOrDefault(incident.getId(),List.of()))).toList();
         return new PageImpl<>(content,pageable,ids.getTotalElements());
     }
 
     @Transactional(readOnly=true)
     public IncidentSummaryResponse summary(UUID tenantId, UUID userId, boolean privileged) {
-        List<Incident> visible=incidentRepository.findByTenantIdAndIdIn(tenantId,
-                incidentRepository.findPageIds(tenantId,userId,privileged,null,null,"","created-desc",Pageable.unpaged()).getContent());
-        return new IncidentSummaryResponse(visible.stream().filter(i->i.getStatus()==IncidentStatus.SUGGESTED).count(),
-                visible.stream().filter(i->i.getStatus()==IncidentStatus.CONFIRMED||i.getStatus()==IncidentStatus.INVESTIGATING).count(),
-                visible.stream().filter(i->i.getStatus()==IncidentStatus.RESOLVED).count());
+        IncidentSummaryProjection result=incidentRepository.summarizeVisible(tenantId,userId,privileged);
+        return new IncidentSummaryResponse(result.getSuggested(),result.getActive(),result.getResolved());
     }
 
     @Transactional(readOnly=true)
     public IncidentResponse find(UUID id, UUID tenantId, UUID userId, boolean privileged) {
-        Incident incident=get(id,tenantId); assertVisible(incident,userId,privileged);
-        return toResponse(incident,userId,privileged);
+        Incident incident=get(id,tenantId);
+        List<IncidentTicketView> links=responseLinks(tenantId,List.of(id),userId,privileged).getOrDefault(id,List.of());
+        if(!privileged&&links.isEmpty()) throw new AccessDeniedException("Incident is not accessible");
+        return toResponse(incident,links);
     }
 
     @Transactional(readOnly=true)
     public List<IncidentResponse> findByTicket(UUID ticketId, UUID tenantId, UUID userId, boolean privileged) {
         Ticket ticket=ticketRepository.findByIdAndTenantId(ticketId,tenantId).orElseThrow(TicketNotFoundException::new);
         if(!privileged && ticketRepository.findAgentAccessibleById(ticketId,tenantId,userId).isEmpty()) throw new AccessDeniedException("Ticket is not accessible");
-        return incidentTicketRepository.findAllByTenantIdAndTicketIdOrderByAssociatedAtDesc(tenantId,ticketId).stream()
-                .map(link->get(link.getIncidentId(),tenantId)).filter(i->i.getStatus()!=IncidentStatus.REJECTED)
-                .map(incident -> toResponse(incident,userId,privileged)).toList();
+        List<UUID> incidentIds=incidentTicketRepository.findAllByTenantIdAndTicketIdOrderByAssociatedAtDesc(tenantId,ticketId)
+                .stream().map(IncidentTicket::getIncidentId).distinct().toList();
+        if(incidentIds.isEmpty()) return List.of();
+        Map<UUID,Incident> incidents=incidentRepository.findByTenantIdAndIdIn(tenantId,incidentIds).stream()
+                .collect(Collectors.toMap(Incident::getId,Function.identity()));
+        List<Incident> visible=incidentIds.stream().map(incidents::get).filter(Objects::nonNull)
+                .filter(i->i.getStatus()!=IncidentStatus.REJECTED).toList();
+        Map<UUID,List<IncidentTicketView>> links=responseLinks(tenantId,visible.stream().map(Incident::getId).toList(),userId,privileged);
+        return visible.stream().map(i->toResponse(i,links.getOrDefault(i.getId(),List.of()))).toList();
     }
 
     @Transactional public IncidentResponse confirm(UUID id,UUID tenantId,UUID actorId){Incident i=get(id,tenantId); User u=user(actorId,tenantId); IncidentStatus old=i.getStatus(); i.confirm(u); history(i,u,"INCIDENT_CONFIRMED","status",old.name(),i.getStatus().name());changed(i); return toResponse(i);}
@@ -68,12 +75,13 @@ public class IncidentService {
     @Transactional public IncidentResponse removeTicket(UUID id,UUID tenantId,UUID actorId,UUID ticketId){Incident i=get(id,tenantId);User u=user(actorId,tenantId);IncidentTicket link=incidentTicketRepository.findByTenantIdAndIncidentIdAndTicketId(tenantId,id,ticketId).orElseThrow(TicketNotFoundException::new);incidentTicketRepository.delete(link);history(i,u,"TICKET_REMOVED","ticketId",ticketId.toString(),null);changed(i);return toResponse(i);}
     @Transactional(readOnly=true) public List<IncidentHistoryResponse> history(UUID id,UUID tenantId,UUID userId,boolean privileged){Incident i=get(id,tenantId);assertVisible(i,userId,privileged);return historyRepository.findAllByTenantIdAndIncidentIdOrderByCreatedAtAsc(tenantId,id).stream().map(h->new IncidentHistoryResponse(h.getId(),h.getAction(),h.getFieldName(),h.getOldValue(),h.getNewValue(),h.getUserId(),h.getCreatedAt())).toList();}
 
-    private IncidentResponse toResponse(Incident incident){return toResponse(incident,null,true);}
-    private IncidentResponse toResponse(Incident incident,UUID userId,boolean privileged){List<IncidentTicketResponse> tickets=incidentTicketRepository.findAllByTenantIdAndIncidentIdOrderByAssociatedAtAsc(incident.getTenant().getId(),incident.getId()).stream().filter(link->privileged||ticketRepository.findAgentAccessibleById(link.getTicketId(),incident.getTenant().getId(),userId).isPresent()).map(link->{Ticket t=link.getTicket();return new IncidentTicketResponse(t.getId(),t.getTitle(),t.getPriority(),t.getStatus(),t.getService()==null?null:t.getService().getId(),t.getService()==null?null:t.getService().getName(),link.getAssociationSource(),link.getSimilarityScore(),t.getCreatedAt(),link.getAssociatedAt());}).toList();return new IncidentResponse(incident.getId(),"INC-"+incident.getId().toString().substring(0,8).toUpperCase(Locale.ROOT),incident.getTitle(),incident.getDescription(),incident.getStatus(),incident.getSeverity(),incident.getService()==null?null:incident.getService().getId(),incident.getService()==null?null:incident.getService().getName(),incident.getCorrelationExplanation(),tickets.size(),tickets,incident.getCreatedAt(),incident.getUpdatedAt(),incident.getConfirmedAt(),incident.getResolvedAt(),incident.getConfirmedBy()==null?null:incident.getConfirmedBy().getId(),incident.getConfirmedBy()==null?null:incident.getConfirmedBy().getName());}
+    private IncidentResponse toResponse(Incident incident){return toResponse(incident,responseLinks(incident.getTenant().getId(),List.of(incident.getId()),null,true).getOrDefault(incident.getId(),List.of()));}
+    private IncidentResponse toResponse(Incident incident,List<IncidentTicketView> links){List<IncidentTicketResponse> tickets=links.stream().map(link->new IncidentTicketResponse(link.ticketId(),link.title(),link.priority(),link.status(),link.serviceId(),link.serviceName(),link.associationSource(),link.similarityScore(),link.ticketCreatedAt(),link.associatedAt())).toList();return new IncidentResponse(incident.getId(),"INC-"+incident.getId().toString().substring(0,8).toUpperCase(Locale.ROOT),incident.getTitle(),incident.getDescription(),incident.getStatus(),incident.getSeverity(),incident.getService()==null?null:incident.getService().getId(),incident.getService()==null?null:incident.getService().getName(),incident.getCorrelationExplanation(),tickets.size(),tickets,incident.getCreatedAt(),incident.getUpdatedAt(),incident.getConfirmedAt(),incident.getResolvedAt(),incident.getConfirmedBy()==null?null:incident.getConfirmedBy().getId(),incident.getConfirmedBy()==null?null:incident.getConfirmedBy().getName());}
+    private Map<UUID,List<IncidentTicketView>> responseLinks(UUID tenantId,Collection<UUID> incidentIds,UUID userId,boolean privileged){if(incidentIds.isEmpty())return Map.of();return incidentTicketRepository.findResponseLinks(tenantId,incidentIds,userId,privileged).stream().collect(Collectors.groupingBy(IncidentTicketView::incidentId,LinkedHashMap::new,Collectors.toList()));}
     private Incident get(UUID id,UUID tenantId){return incidentRepository.findByIdAndTenantId(id,tenantId).orElseThrow(IncidentNotFoundException::new);}
     private User user(UUID id,UUID tenantId){return userRepository.findByIdAndTenantId(id,tenantId).orElseThrow(UserNotFoundException::new);}
     private void history(Incident i,User u,String action,String field,String oldValue,String newValue){historyRepository.save(IncidentHistory.create(i,u,action,field,oldValue,newValue));}
-    private void assertVisible(Incident i,UUID userId,boolean privileged){if(privileged)return;boolean visible=incidentTicketRepository.findAllByTenantIdAndIncidentIdOrderByAssociatedAtAsc(i.getTenant().getId(),i.getId()).stream().anyMatch(link->ticketRepository.findAgentAccessibleById(link.getTicketId(),i.getTenant().getId(),userId).isPresent());if(!visible)throw new AccessDeniedException("Incident is not accessible");}
+    private void assertVisible(Incident i,UUID userId,boolean privileged){if(!privileged&&!incidentTicketRepository.existsAccessibleByIncidentId(i.getTenant().getId(),i.getId(),userId))throw new AccessDeniedException("Incident is not accessible");}
     private String normalize(String value){return value==null?"":value.trim().toLowerCase(Locale.ROOT);}
     private void changed(Incident incident){realtimeService.publishAfterCommit(incident.getTenant().getId(),incident.getId(),incident.getStatus());}
 }

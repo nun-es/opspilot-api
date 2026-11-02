@@ -53,6 +53,26 @@ public interface IncidentRepository extends JpaRepository<Incident, UUID> {
     List<Incident> findByTenantIdAndIdIn(UUID tenantId, Collection<UUID> ids);
 
     @Query(value="""
+        SELECT
+          count(*) FILTER (WHERE i.status='SUGGESTED') AS suggested,
+          count(*) FILTER (WHERE i.status IN ('CONFIRMED','INVESTIGATING')) AS active,
+          count(*) FILTER (WHERE i.status='RESOLVED') AS resolved
+        FROM incidents i
+        WHERE i.tenant_id=:tenantId
+          AND (:privileged OR EXISTS (
+              SELECT 1 FROM incident_tickets it JOIN tickets t
+                ON t.tenant_id=it.tenant_id AND t.id=it.ticket_id
+              WHERE it.tenant_id=i.tenant_id AND it.incident_id=i.id AND
+                (t.assigned_user_id=:userId OR EXISTS (
+                    SELECT 1 FROM team_members tm
+                    WHERE tm.tenant_id=t.tenant_id AND tm.team_id=t.assigned_team_id AND tm.user_id=:userId
+                ))
+          ))
+        """, nativeQuery=true)
+    IncidentSummaryProjection summarizeVisible(@Param("tenantId") UUID tenantId,
+            @Param("userId") UUID userId, @Param("privileged") boolean privileged);
+
+    @Query(value="""
         SELECT DISTINCT i.* FROM incidents i JOIN incident_tickets it
           ON it.tenant_id=i.tenant_id AND it.incident_id=i.id
         WHERE i.tenant_id=:tenantId AND it.ticket_id IN (:ticketIds)
