@@ -45,11 +45,12 @@ public class TicketCreatedConsumer {
             ticketAiService.analyze(event.ticketId(), event.tenantId());
         } catch (RuntimeException exception) {
             log.warn(
-                    "Ticket AI analysis attempt {}/3 failed. ticketId={}, tenantId={}",
+                    "Ticket AI analysis attempt {}/3 failed. ticketId={}, tenantId={}, "
+                            + "failure={}",
                     attempt,
                     event.ticketId(),
                     event.tenantId(),
-                    exception
+                    exception.getClass().getSimpleName()
             );
             throw exception;
         }

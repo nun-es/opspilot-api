@@ -1,8 +1,11 @@
 package com.opspilot.model;
 
+import com.opspilot.messaging.config.OutboxDestination;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -39,6 +42,10 @@ public class OutboxEvent {
     @Column(name = "event_type", nullable = false, updatable = false, length = 100)
     private String eventType;
 
+    @Column(name = "destination", nullable = false, updatable = false, length = 20)
+    @Enumerated(EnumType.STRING)
+    private OutboxDestination destination;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "payload", nullable = false, updatable = false, columnDefinition = "jsonb")
     private Map<String, String> payload;
@@ -58,7 +65,10 @@ public class OutboxEvent {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public static OutboxEvent ticketCreated(TicketCreatedEvent event) {
+    public static OutboxEvent ticketCreated(
+            TicketCreatedEvent event,
+            OutboxDestination destination
+    ) {
         Objects.requireNonNull(event);
 
         OutboxEvent outboxEvent = new OutboxEvent();
@@ -66,6 +76,7 @@ public class OutboxEvent {
         outboxEvent.tenantId = Objects.requireNonNull(event.tenantId());
         outboxEvent.aggregateId = Objects.requireNonNull(event.ticketId());
         outboxEvent.eventType = TICKET_CREATED;
+        outboxEvent.destination = Objects.requireNonNull(destination);
         outboxEvent.payload = new HashMap<>(Map.of(
                 "ticketId", event.ticketId().toString(),
                 "tenantId", event.tenantId().toString()

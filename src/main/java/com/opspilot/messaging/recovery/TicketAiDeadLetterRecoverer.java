@@ -1,5 +1,6 @@
 package com.opspilot.messaging.recovery;
 
+import com.opspilot.exception.TicketAiAnalysisInProgressException;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import com.opspilot.service.TicketAiAnalysisPersistenceService;
 import org.slf4j.Logger;
@@ -41,14 +42,27 @@ public class TicketAiDeadLetterRecoverer implements MessageRecoverer {
             );
         }
 
-        persistenceService.markFailed(event.ticketId(), event.tenantId());
+        if (!hasCause(cause, TicketAiAnalysisInProgressException.class)) {
+            persistenceService.markFailed(event.ticketId(), event.tenantId());
+        }
         log.error(
                 "Ticket AI analysis exhausted retries; sending to DLQ. " +
-                        "ticketId={}, tenantId={}",
+                        "ticketId={}, tenantId={}, failure={}",
                 event.ticketId(),
                 event.tenantId(),
-                cause
+                cause.getClass().getSimpleName()
         );
         dlqRepublishRecoverer.recover(message, cause);
+    }
+
+    private boolean hasCause(Throwable failure, Class<? extends Throwable> type) {
+        Throwable current = failure;
+        while (current != null) {
+            if (type.isInstance(current)) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }

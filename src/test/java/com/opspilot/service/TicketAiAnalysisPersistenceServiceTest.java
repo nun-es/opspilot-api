@@ -6,6 +6,7 @@ import com.opspilot.enums.AiAnalysisStatus;
 import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
+import com.opspilot.exception.TicketAiAnalysisInProgressException;
 import com.opspilot.mapper.TicketAiAnalysisMapper;
 import com.opspilot.model.ManagedService;
 import com.opspilot.model.Tenant;
@@ -23,6 +24,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +33,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -58,7 +62,8 @@ class TicketAiAnalysisPersistenceServiceTest {
                 analysisRepository,
                 mapper,
                 teamRepository,
-                MODEL
+                MODEL,
+                Duration.ofMinutes(6)
         );
     }
 
@@ -67,9 +72,9 @@ class TicketAiAnalysisPersistenceServiceTest {
         UUID tenantId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = ticket(tenantId, ticketId);
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+        when(ticketRepository.findForAiAnalysisByIdAndTenant_Id(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
+        when(analysisRepository.findForProcessing(ticketId, tenantId))
                 .thenReturn(Optional.empty());
         when(teamRepository.findAllByTenantId(tenantId)).thenReturn(List.of());
 
@@ -83,6 +88,10 @@ class TicketAiAnalysisPersistenceServiceTest {
         verify(analysisRepository).saveAndFlush(captor.capture());
         assertEquals(AiAnalysisStatus.PENDING, captor.getValue().getStatus());
         assertEquals(MODEL, captor.getValue().getModelName());
+        assertEquals(
+                preparation.processingToken(),
+                captor.getValue().getProcessingToken()
+        );
     }
 
     @Test
@@ -92,6 +101,11 @@ class TicketAiAnalysisPersistenceServiceTest {
         TicketAiAnalysis analysis = new TicketAiAnalysis(
                 ticket(tenantId, ticketId),
                 MODEL
+        );
+        UUID processingToken = UUID.randomUUID();
+        analysis.claimProcessing(
+                processingToken,
+                Instant.now().plusSeconds(60)
         );
         TicketAiResult result = new TicketAiResult(
                 TicketPriority.CRITICAL,
@@ -104,7 +118,7 @@ class TicketAiAnalysisPersistenceServiceTest {
         TicketAiAnalysisResponse expected = org.mockito.Mockito.mock(
                 TicketAiAnalysisResponse.class
         );
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
+        when(analysisRepository.findForProcessing(ticketId, tenantId))
                 .thenReturn(Optional.of(analysis));
         when(mapper.toResponse(analysis)).thenReturn(expected);
 
@@ -113,13 +127,15 @@ class TicketAiAnalysisPersistenceServiceTest {
                 ticketId,
                 tenantId,
                 result,
-                List.of(sourceId)
+                List.of(sourceId),
+                processingToken
         );
 
         assertSame(expected, actual);
         assertEquals(AiAnalysisStatus.COMPLETED, analysis.getStatus());
         assertEquals(result.suggestedActions(), analysis.getSuggestedActions());
         assertEquals(java.util.Set.of(sourceId), analysis.getReferencedTicketIds());
+        assertEquals(null, analysis.getProcessingToken());
         verify(analysisRepository).saveAndFlush(analysis);
     }
 
@@ -141,9 +157,9 @@ class TicketAiAnalysisPersistenceServiceTest {
         TicketAiAnalysisResponse expected = org.mockito.Mockito.mock(
                 TicketAiAnalysisResponse.class
         );
-        when(ticketRepository.findByIdAndTenantId(ticketId, tenantId))
+        when(ticketRepository.findForAiAnalysisByIdAndTenant_Id(ticketId, tenantId))
                 .thenReturn(Optional.of(ticket));
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
+        when(analysisRepository.findForProcessing(ticketId, tenantId))
                 .thenReturn(Optional.of(analysis));
         when(mapper.toResponse(analysis)).thenReturn(expected);
 
@@ -165,12 +181,98 @@ class TicketAiAnalysisPersistenceServiceTest {
                 ticket(tenantId, ticketId),
                 MODEL
         );
-        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
+        when(analysisRepository.findForProcessing(ticketId, tenantId))
                 .thenReturn(Optional.of(analysis));
 
         service.markFailed(ticketId, tenantId);
 
         assertEquals(AiAnalysisStatus.FAILED, analysis.getStatus());
+        verify(analysisRepository).saveAndFlush(analysis);
+    }
+
+    @Test
+    void shouldRejectConcurrentProcessingWhileLeaseIsActive() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        Ticket ticket = ticket(tenantId, ticketId);
+        TicketAiAnalysis analysis = new TicketAiAnalysis(ticket, MODEL);
+        analysis.claimProcessing(
+                UUID.randomUUID(),
+                Instant.now().plusSeconds(60)
+        );
+        when(ticketRepository.findForAiAnalysisByIdAndTenant_Id(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(analysisRepository.findForProcessing(ticketId, tenantId))
+                .thenReturn(Optional.of(analysis));
+
+        assertThrows(
+                TicketAiAnalysisInProgressException.class,
+                () -> service.prepare(ticketId, tenantId)
+        );
+
+        verify(teamRepository, never()).findAllByTenantId(tenantId);
+    }
+
+    @Test
+    void shouldNotLetStaleWorkerCompleteAnotherWorkersClaim() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID currentToken = UUID.randomUUID();
+        TicketAiAnalysis analysis = new TicketAiAnalysis(
+                ticket(tenantId, ticketId),
+                MODEL
+        );
+        analysis.claimProcessing(
+                currentToken,
+                Instant.now().plusSeconds(60)
+        );
+        when(analysisRepository.findForProcessing(ticketId, tenantId))
+                .thenReturn(Optional.of(analysis));
+
+        assertThrows(
+                TicketAiAnalysisInProgressException.class,
+                () -> service.complete(
+                        ticketId,
+                        tenantId,
+                        new TicketAiResult(
+                                TicketPriority.HIGH,
+                                TicketType.INCIDENT,
+                                null,
+                                List.of("Inspect logs"),
+                                "Summary",
+                                "Reason"
+                        ),
+                        List.of(),
+                        UUID.randomUUID()
+                )
+        );
+
+        assertEquals(currentToken, analysis.getProcessingToken());
+    }
+
+    @Test
+    void shouldRecoverProcessingAfterAbandonedLeaseExpires() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID expiredToken = UUID.randomUUID();
+        Ticket ticket = ticket(tenantId, ticketId);
+        TicketAiAnalysis analysis = new TicketAiAnalysis(ticket, MODEL);
+        analysis.claimProcessing(
+                expiredToken,
+                Instant.now().minusSeconds(1)
+        );
+        when(ticketRepository.findForAiAnalysisByIdAndTenant_Id(ticketId, tenantId))
+                .thenReturn(Optional.of(ticket));
+        when(analysisRepository.findForProcessing(ticketId, tenantId))
+                .thenReturn(Optional.of(analysis));
+        when(teamRepository.findAllByTenantId(tenantId)).thenReturn(List.of());
+
+        TicketAiAnalysisPersistenceService.Preparation preparation =
+                service.prepare(ticketId, tenantId);
+
+        assertTrue(preparation.shouldProcess());
+        assertEquals(preparation.processingToken(), analysis.getProcessingToken());
+        assertFalse(expiredToken.equals(preparation.processingToken()));
         verify(analysisRepository).saveAndFlush(analysis);
     }
 

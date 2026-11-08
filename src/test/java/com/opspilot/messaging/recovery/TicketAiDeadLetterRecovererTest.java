@@ -1,5 +1,6 @@
 package com.opspilot.messaging.recovery;
 
+import com.opspilot.exception.TicketAiAnalysisInProgressException;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import com.opspilot.service.TicketAiAnalysisPersistenceService;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import org.springframework.amqp.support.converter.MessageConverter;
 import java.util.UUID;
 
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -48,5 +51,30 @@ class TicketAiDeadLetterRecovererTest {
                 event.tenantId()
         );
         ordered.verify(republishRecoverer).recover(originalMessage, cause);
+    }
+
+    @Test
+    void shouldNotFailAnalysisClaimedByConcurrentOriginalDelivery() {
+        TicketCreatedEvent event = new TicketCreatedEvent(
+                UUID.randomUUID(),
+                UUID.randomUUID()
+        );
+        Message originalMessage = new Message("original".getBytes());
+        TicketAiAnalysisInProgressException cause =
+                new TicketAiAnalysisInProgressException();
+        when(messageConverter.fromMessage(originalMessage)).thenReturn(event);
+        TicketAiDeadLetterRecoverer recoverer = new TicketAiDeadLetterRecoverer(
+                messageConverter,
+                persistenceService,
+                republishRecoverer
+        );
+
+        recoverer.recover(originalMessage, cause);
+
+        verify(persistenceService, never()).markFailed(
+                event.ticketId(),
+                event.tenantId()
+        );
+        verify(republishRecoverer).recover(originalMessage, cause);
     }
 }

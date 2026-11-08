@@ -184,4 +184,7 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Ticket> findForEmbeddingByIdAndTenant_Id(UUID id, UUID tenantId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Ticket> findForAiAnalysisByIdAndTenant_Id(UUID id, UUID tenantId);
 }

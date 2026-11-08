@@ -1,6 +1,8 @@
 package com.opspilot.repository;
 
 import com.opspilot.integration.PostgresIntegrationTest;
+import com.opspilot.messaging.config.OutboxDestination;
+import com.opspilot.messaging.config.TicketCreatedMessagingConfig;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import com.opspilot.messaging.listener.TicketCreatedEventListener;
 import com.opspilot.model.OutboxEvent;
@@ -23,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DataJpaTest
 @Testcontainers
-@Import(TicketCreatedEventListener.class)
+@Import({TicketCreatedEventListener.class, TicketCreatedMessagingConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class OutboxEventRepositoryTest extends PostgresIntegrationTest {
 
@@ -50,6 +52,7 @@ class OutboxEventRepositoryTest extends PostgresIntegrationTest {
 
         OutboxEvent stored = outboxEventRepository.findAll().getFirst();
         assertEquals(committedTicketId, stored.getAggregateId());
+        assertEquals(OutboxDestination.RABBITMQ, stored.getDestination());
         assertEquals(
                 new TicketCreatedEvent(committedTicketId, tenant.getId()),
                 stored.toTicketCreatedEvent()

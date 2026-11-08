@@ -1,5 +1,6 @@
 package com.opspilot.messaging.producer;
 
+import com.opspilot.messaging.config.OutboxDestination;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,6 +49,8 @@ class TicketCreatedProducerTest {
         acknowledgePublish(true);
 
         producer.publish(eventId, event);
+
+        assertEquals(OutboxDestination.RABBITMQ, producer.destination());
 
         ArgumentCaptor<TicketCreatedEvent> captor = ArgumentCaptor.forClass(
                 TicketCreatedEvent.class

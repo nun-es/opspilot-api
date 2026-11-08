@@ -1,0 +1,33 @@
+services:
+  app:
+    # The image does not need to write under /app. Matching the WSL UID/GID
+    # lets the SDK refresh the bind-mounted login cache without running as root.
+    user: "${OPSPILOT_CONTAINER_UID:-1000}:${OPSPILOT_CONTAINER_GID:-1000}"
+    restart: "no"
+
+    environment:
+      # RabbitMQ remains the default until the SQS consumer is implemented.
+      OPSPILOT_TICKET_CREATED_PROVIDER: ${OPSPILOT_TICKET_CREATED_PROVIDER:-rabbitmq}
+      OPSPILOT_AWS_SQS_ENABLED: "true"
+      OPSPILOT_AWS_SQS_CONSUMER_ENABLED: ${OPSPILOT_AWS_SQS_CONSUMER_ENABLED:-false}
+      OPSPILOT_AWS_SQS_VERIFY_ON_STARTUP: ${OPSPILOT_AWS_SQS_VERIFY_ON_STARTUP:-false}
+      OPSPILOT_AWS_SQS_QUEUE_URL: ${OPSPILOT_AWS_SQS_QUEUE_URL:?Set OPSPILOT_AWS_SQS_QUEUE_URL in .env}
+
+      AWS_PROFILE: ${AWS_PROFILE:-opspilot}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_CONFIG_FILE: /run/opspilot/aws/config
+      AWS_LOGIN_CACHE_DIRECTORY: /run/opspilot/aws/login-cache
+      AWS_EC2_METADATA_DISABLED: "true"
+
+    volumes:
+      - type: bind
+        source: ${OPSPILOT_AWS_CONFIG_FILE_HOST:-/home/igu/.config/opspilot/aws/config}
+        target: /run/opspilot/aws/config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OPSPILOT_AWS_LOGIN_CACHE_DIRECTORY_HOST:-/home/igu/.cache/opspilot/aws-login}
+        target: /run/opspilot/aws/login-cache
+        bind:
+          create_host_path: false

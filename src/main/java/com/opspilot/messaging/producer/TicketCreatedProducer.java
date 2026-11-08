@@ -1,5 +1,6 @@
 package com.opspilot.messaging.producer;
 
+import com.opspilot.messaging.config.OutboxDestination;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.AmqpTimeoutException;
@@ -19,7 +20,7 @@ import static com.opspilot.messaging.config.RabbitConfig.OPSPILOT_EXCHANGE;
 import static com.opspilot.messaging.config.RabbitConfig.TICKET_CREATED_ROUTING_KEY;
 
 @Component
-public class TicketCreatedProducer {
+public class TicketCreatedProducer implements TicketCreatedPublisher {
 
     private final RabbitTemplate rabbitTemplate;
 
@@ -30,6 +31,12 @@ public class TicketCreatedProducer {
         this.rabbitTemplate = rabbitTemplate;
     }
 
+    @Override
+    public OutboxDestination destination() {
+        return OutboxDestination.RABBITMQ;
+    }
+
+    @Override
     public void publish(UUID outboxEventId, TicketCreatedEvent event) {
         CorrelationData correlation = new CorrelationData(outboxEventId.toString());
         rabbitTemplate.convertAndSend(

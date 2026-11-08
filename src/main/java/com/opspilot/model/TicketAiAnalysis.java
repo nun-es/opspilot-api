@@ -143,6 +143,12 @@ public class TicketAiAnalysis implements TenantScoped {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "processing_token")
+    private UUID processingToken;
+
+    @Column(name = "processing_lease_until")
+    private Instant processingLeaseUntil;
+
     public TicketAiAnalysis(
             Ticket ticket,
             String modelName
@@ -169,10 +175,12 @@ public class TicketAiAnalysis implements TenantScoped {
         this.reason = reason;
         this.suggestedActions = List.copyOf(suggestedActions);
         this.status = AiAnalysisStatus.COMPLETED;
+        clearProcessingClaim();
     }
 
     public void fail() {
         this.status = AiAnalysisStatus.FAILED;
+        clearProcessingClaim();
     }
 
     public void accept() {
@@ -219,6 +227,26 @@ public class TicketAiAnalysis implements TenantScoped {
         this.suggestedActions = null;
         this.status = AiAnalysisStatus.PENDING;
         this.reviewStatus = AiReviewStatus.PENDING;
+    }
+
+    public void claimProcessing(UUID token, Instant leaseUntil) {
+        this.processingToken = Objects.requireNonNull(token);
+        this.processingLeaseUntil = Objects.requireNonNull(leaseUntil);
+    }
+
+    public boolean hasActiveProcessingClaim(Instant now) {
+        return processingToken != null
+                && processingLeaseUntil != null
+                && processingLeaseUntil.isAfter(Objects.requireNonNull(now));
+    }
+
+    public boolean isClaimedBy(UUID token) {
+        return processingToken != null && processingToken.equals(token);
+    }
+
+    public void clearProcessingClaim() {
+        this.processingToken = null;
+        this.processingLeaseUntil = null;
     }
 
     @PrePersist

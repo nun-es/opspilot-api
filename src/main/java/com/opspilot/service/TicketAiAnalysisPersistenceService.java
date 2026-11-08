@@ -4,6 +4,7 @@ import com.opspilot.dto.ai.AiTeamOption;
 import com.opspilot.dto.ai.TicketAiResult;
 import com.opspilot.dto.response.TicketAiAnalysisResponse;
 import com.opspilot.enums.AiAnalysisStatus;
+import com.opspilot.exception.TicketAiAnalysisInProgressException;
 import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.mapper.TicketAiAnalysisMapper;
@@ -17,7 +18,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -28,41 +32,62 @@ public class TicketAiAnalysisPersistenceService {
     private final TicketAiAnalysisMapper mapper;
     private final TeamRepository teamRepository;
     private final String model;
+    private final Duration processingLeaseDuration;
 
     public TicketAiAnalysisPersistenceService(
             TicketRepository ticketRepository,
             TicketAiAnalysisRepository analysisRepository,
             TicketAiAnalysisMapper mapper,
             TeamRepository teamRepository,
-            @Value("${app.ai.ollama.model}") String model
+            @Value("${app.ai.ollama.model}") String model,
+            @Value("${app.ai.processing-lease-duration:6m}")
+            Duration processingLeaseDuration
     ) {
+        if (processingLeaseDuration.isNegative()
+                || processingLeaseDuration.isZero()) {
+            throw new IllegalArgumentException(
+                    "AI processing lease duration must be positive"
+            );
+        }
         this.ticketRepository = ticketRepository;
         this.analysisRepository = analysisRepository;
         this.mapper = mapper;
         this.teamRepository = teamRepository;
         this.model = model;
+        this.processingLeaseDuration = processingLeaseDuration;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Preparation prepare(UUID ticketId, UUID tenantId) {
-        Ticket ticket = ticketRepository.findByIdAndTenantId(ticketId, tenantId)
+        Ticket ticket = ticketRepository
+                .findForAiAnalysisByIdAndTenant_Id(ticketId, tenantId)
                 .orElseThrow(TicketNotFoundException::new);
         TicketAiAnalysis analysis = analysisRepository
-                .findByTicketIdAndTenantId(ticketId, tenantId)
+                .findForProcessing(ticketId, tenantId)
                 .orElse(null);
 
         if (analysis != null && analysis.getStatus() == AiAnalysisStatus.COMPLETED) {
             return Preparation.skip(mapper.toResponse(analysis));
         }
 
+        Instant now = Instant.now();
+        if (analysis != null && analysis.hasActiveProcessingClaim(now)) {
+            throw new TicketAiAnalysisInProgressException();
+        }
+
         if (analysis == null) {
             analysis = new TicketAiAnalysis(ticket, model);
-            analysisRepository.saveAndFlush(analysis);
         } else if (analysis.getStatus() == AiAnalysisStatus.FAILED) {
             // A FAILED message only comes back here after an explicit/manual requeue.
             analysis.retry(model);
-            analysisRepository.saveAndFlush(analysis);
         }
+
+        UUID processingToken = UUID.randomUUID();
+        analysis.claimProcessing(
+                processingToken,
+                now.plus(processingLeaseDuration)
+        );
+        analysisRepository.saveAndFlush(analysis);
 
         List<AiTeamOption> teams = teamRepository.findAllByTenantId(tenantId)
                 .stream()
@@ -74,7 +99,7 @@ public class TicketAiAnalysisPersistenceService {
                 ticket.getDescription(),
                 ticket.getService().getName(),
                 teams
-        ));
+        ), processingToken);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -82,12 +107,16 @@ public class TicketAiAnalysisPersistenceService {
             UUID ticketId,
             UUID tenantId,
             TicketAiResult result,
-            List<UUID> referencedTicketIds
+            List<UUID> referencedTicketIds,
+            UUID processingToken
     ) {
         TicketAiAnalysis analysis = analysisRepository
-                .findByTicketIdAndTenantId(ticketId, tenantId)
+                .findForProcessing(ticketId, tenantId)
                 .orElseThrow(TicketAiAnalysisNotFoundException::new);
 
+        if (!analysis.isClaimedBy(processingToken)) {
+            throw new TicketAiAnalysisInProgressException();
+        }
         if (analysis.getStatus() == AiAnalysisStatus.PENDING) {
             analysis.complete(
                     result.suggestedPriority(),
@@ -105,8 +134,22 @@ public class TicketAiAnalysisPersistenceService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void releaseClaim(
+            UUID ticketId,
+            UUID tenantId,
+            UUID processingToken
+    ) {
+        analysisRepository.findForProcessing(ticketId, tenantId)
+                .filter(analysis -> analysis.isClaimedBy(processingToken))
+                .ifPresent(analysis -> {
+                    analysis.clearProcessingClaim();
+                    analysisRepository.saveAndFlush(analysis);
+                });
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markFailed(UUID ticketId, UUID tenantId) {
-        analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId)
+        analysisRepository.findForProcessing(ticketId, tenantId)
                 .filter(analysis -> analysis.getStatus() != AiAnalysisStatus.COMPLETED)
                 .ifPresent(analysis -> {
                     analysis.fail();
@@ -124,14 +167,23 @@ public class TicketAiAnalysisPersistenceService {
 
     public record Preparation(
             Work work,
-            TicketAiAnalysisResponse completedResponse
+            TicketAiAnalysisResponse completedResponse,
+            UUID processingToken
     ) {
+        public static Preparation process(Work work, UUID processingToken) {
+            return new Preparation(
+                    Objects.requireNonNull(work),
+                    null,
+                    Objects.requireNonNull(processingToken)
+            );
+        }
+
         public static Preparation process(Work work) {
-            return new Preparation(work, null);
+            return process(work, UUID.randomUUID());
         }
 
         public static Preparation skip(TicketAiAnalysisResponse response) {
-            return new Preparation(null, response);
+            return new Preparation(null, Objects.requireNonNull(response), null);
         }
 
         public boolean shouldProcess() {

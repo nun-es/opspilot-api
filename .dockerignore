@@ -4,3 +4,15 @@ target/
 .vscode/
 *.iml
 README.md
+
+# Local environment and secret material must never enter the build context.
+.env
+.env.*
+!.env.example
+.aws/
+**/.aws/
+**/credentials
+**/credentials.*
+**/login/cache/
+*.key
+*.pem

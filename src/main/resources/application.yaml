@@ -40,6 +40,27 @@ spring:
           starttls:
             enable: true
 
+opspilot:
+  messaging:
+    ticket-created:
+      provider: ${OPSPILOT_TICKET_CREATED_PROVIDER:rabbitmq}
+  aws:
+    sqs:
+      enabled: ${OPSPILOT_AWS_SQS_ENABLED:false}
+      region: ${AWS_REGION:us-east-1}
+      queue-url: ${OPSPILOT_AWS_SQS_QUEUE_URL:}
+      verify-on-startup: ${OPSPILOT_AWS_SQS_VERIFY_ON_STARTUP:false}
+      consumer:
+        enabled: ${OPSPILOT_AWS_SQS_CONSUMER_ENABLED:false}
+        wait-time: ${OPSPILOT_AWS_SQS_CONSUMER_WAIT_TIME:20s}
+        visibility-timeout: ${OPSPILOT_AWS_SQS_VISIBILITY_TIMEOUT:120s}
+        visibility-extension-interval: ${OPSPILOT_AWS_SQS_VISIBILITY_EXTENSION_INTERVAL:60s}
+        max-processing-duration: ${OPSPILOT_AWS_SQS_MAX_PROCESSING_DURATION:5m}
+        error-backoff-initial: ${OPSPILOT_AWS_SQS_ERROR_BACKOFF_INITIAL:1s}
+        error-backoff-max: ${OPSPILOT_AWS_SQS_ERROR_BACKOFF_MAX:30s}
+        shutdown-timeout: ${OPSPILOT_AWS_SQS_SHUTDOWN_TIMEOUT:5s}
+        dlq-max-receive-count: ${OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT:5}
+
 app:
   outbox:
     scheduling-enabled: ${OUTBOX_SCHEDULING_ENABLED:true}
@@ -79,6 +100,7 @@ app:
         max-interval: ${INCIDENT_RETRY_MAX_INTERVAL:5s}
   frontend-url: ${APP_FRONTEND_URL:http://localhost:3000}
   ai:
+    processing-lease-duration: ${AI_PROCESSING_LEASE_DURATION:6m}
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       model: ${OLLAMA_MODEL:qwen2.5:3b}
