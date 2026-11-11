@@ -1,5 +1,6 @@
 package com.opspilot.messaging;
 
+import com.opspilot.integration.RabbitTestContainer;
 import com.opspilot.exception.AiProviderPermanentException;
 import com.opspilot.exception.AiProviderTransientException;
 import com.opspilot.messaging.config.RabbitConfig;
@@ -18,6 +19,7 @@ import org.springframework.boot.amqp.autoconfigure.RabbitAutoConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,11 +34,11 @@ import static org.mockito.Mockito.*;
 
 @SpringBootTest(classes = TicketEmbeddingRabbitIntegrationTest.RabbitTestApplication.class)
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class TicketEmbeddingRabbitIntegrationTest {
 
     @Container
-    static GenericContainer<?> rabbit = new GenericContainer<>("rabbitmq:4-management")
-            .withExposedPorts(5672);
+    static GenericContainer<?> rabbit = RabbitTestContainer.create();
 
     @DynamicPropertySource
     static void rabbitProperties(DynamicPropertyRegistry registry) {

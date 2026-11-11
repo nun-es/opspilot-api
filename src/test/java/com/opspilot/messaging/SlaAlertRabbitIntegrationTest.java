@@ -1,5 +1,6 @@
 package com.opspilot.messaging;
 
+import com.opspilot.integration.RabbitTestContainer;
 import com.opspilot.messaging.config.RabbitConfig;
 import com.opspilot.messaging.consumer.SlaAlertConsumer;
 import com.opspilot.messaging.event.SlaAlertEvent;
@@ -19,6 +20,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -32,11 +34,11 @@ import static org.mockito.Mockito.*;
 
 @SpringBootTest(classes = SlaAlertRabbitIntegrationTest.RabbitTestApplication.class)
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SlaAlertRabbitIntegrationTest {
 
     @Container
-    static GenericContainer<?> rabbit = new GenericContainer<>("rabbitmq:4-management")
-            .withExposedPorts(5672);
+    static GenericContainer<?> rabbit = RabbitTestContainer.create();
 
     @DynamicPropertySource
     static void rabbitProperties(DynamicPropertyRegistry registry) {

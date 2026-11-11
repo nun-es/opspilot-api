@@ -30,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -77,6 +78,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.mail.properties.mail.smtp.timeout=2000"
 })
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SlaEscalationEndToEndIntegrationTest {
 
     private static final TestSmtpServer SMTP = new TestSmtpServer();
@@ -88,8 +90,7 @@ class SlaEscalationEndToEndIntegrationTest {
     );
 
     @Container
-    static GenericContainer<?> rabbit = new GenericContainer<>("rabbitmq:4-management")
-            .withExposedPorts(5672);
+    static GenericContainer<?> rabbit = RabbitTestContainer.create();
 
     @DynamicPropertySource
     static void infrastructureProperties(DynamicPropertyRegistry registry) {
