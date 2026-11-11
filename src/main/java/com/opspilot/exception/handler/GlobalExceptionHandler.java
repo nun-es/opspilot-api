@@ -16,6 +16,7 @@ import com.opspilot.exception.TeamNotFoundException;
 import com.opspilot.exception.TenantMismatchException;
 import com.opspilot.exception.TenantNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
+import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.exception.TicketSlaAlertNotFoundException;
 import com.opspilot.exception.UserNotFoundException;
 import com.opspilot.exception.InvalidProfilePasswordException;
@@ -310,6 +311,7 @@ public class GlobalExceptionHandler {
             SlaPolicyNotFoundException.class,
             TenantNotFoundException.class,
             TicketNotFoundException.class,
+            TicketAiAnalysisNotFoundException.class,
             TicketSlaAlertNotFoundException.class,
             UserNotFoundException.class
     })

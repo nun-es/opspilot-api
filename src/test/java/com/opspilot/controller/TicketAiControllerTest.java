@@ -4,6 +4,7 @@ import com.opspilot.config.SecurityConfig;
 import com.opspilot.dto.response.TicketAiAnalysisResponse;
 import com.opspilot.enums.AiAnalysisStatus;
 import com.opspilot.enums.AiReviewStatus;
+import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.service.TicketAiService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,6 +59,23 @@ class TicketAiControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticketId").value(ticketId.toString()))
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        verify(ticketAiService).findByTicket(ticketId, tenantId);
+    }
+
+    @Test
+    void returnsNotFoundWhileAsyncAnalysisHasNotBeenCreated() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        when(ticketAiService.findByTicket(ticketId, tenantId))
+                .thenThrow(new TicketAiAnalysisNotFoundException());
+
+        mockMvc.perform(get("/api/v1/tickets/{ticketId}/ai-analysis", ticketId)
+                        .with(authenticatedJwt(tenantId, UUID.randomUUID(), "ADMIN")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andExpect(jsonPath("$.detail").value("Ticket Ai Analysis not found"))
+                .andExpect(jsonPath("$.errorId").doesNotExist());
 
         verify(ticketAiService).findByTicket(ticketId, tenantId);
     }
