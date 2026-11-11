@@ -2,6 +2,7 @@ package com.opspilot.messaging.sqs.consumer;
 
 import com.opspilot.messaging.config.SqsConsumerProperties;
 import com.opspilot.messaging.config.SqsProperties;
+import com.opspilot.messaging.config.SqsTimeouts;
 import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
@@ -12,6 +13,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
@@ -61,6 +63,8 @@ public class SqsVisibilityManager {
                 nanoTime.getAsLong(),
                 consumerProperties.maxProcessingDuration().toNanos()
         );
+        AtomicLong visibilityExpiresAt = new AtomicLong(saturatedAdd(
+                nanoTime.getAsLong(), consumerProperties.visibilityTimeout().toNanos()));
         AtomicBoolean budgetExpired = new AtomicBoolean();
         AtomicReference<RuntimeException> extensionFailure =
                 new AtomicReference<>();
@@ -73,16 +77,24 @@ public class SqsVisibilityManager {
                 budgetExpired.set(true);
                 return;
             }
+            long extensionStarted = nanoTime.getAsLong();
+            if (extensionStarted >= visibilityExpiresAt.get()) {
+                extensionFailure.compareAndSet(null, new SqsVisibilityException("visibility expired before renewal"));
+                return;
+            }
             try {
                 sqsClient.changeMessageVisibility(
                         ChangeMessageVisibilityRequest.builder()
                                 .queueUrl(sqsProperties.queueUrl())
+                                .overrideConfiguration(SqsTimeouts.VISIBILITY.override())
                                 .receiptHandle(receiptHandle)
                                 .visibilityTimeout(
                                         consumerProperties.visibilityTimeoutSeconds()
                                 )
                                 .build()
                 );
+                visibilityExpiresAt.set(saturatedAdd(extensionStarted,
+                        consumerProperties.visibilityTimeout().toNanos()));
                 log.debug(
                         "Extended SQS message visibility. eventId={}, visibilitySeconds={}",
                         eventId,
@@ -109,7 +121,8 @@ public class SqsVisibilityManager {
                 future,
                 deadline,
                 budgetExpired,
-                extensionFailure
+                extensionFailure,
+                visibilityExpiresAt
         );
     }
 
@@ -125,6 +138,7 @@ public class SqsVisibilityManager {
 
         private final ScheduledFuture<?> future;
         private final long deadline;
+        private final AtomicLong visibilityExpiresAt;
         private final AtomicBoolean budgetExpired;
         private final AtomicReference<RuntimeException> extensionFailure;
 
@@ -132,8 +146,10 @@ public class SqsVisibilityManager {
                 ScheduledFuture<?> future,
                 long deadline,
                 AtomicBoolean budgetExpired,
-                AtomicReference<RuntimeException> extensionFailure
+                AtomicReference<RuntimeException> extensionFailure,
+                AtomicLong visibilityExpiresAt
         ) {
+            this.visibilityExpiresAt = visibilityExpiresAt;
             this.future = future;
             this.deadline = deadline;
             this.budgetExpired = budgetExpired;
@@ -143,6 +159,9 @@ public class SqsVisibilityManager {
         public void verifyAcknowledgementAllowed() {
             if (budgetExpired.get() || nanoTime.getAsLong() >= deadline) {
                 throw new SqsVisibilityException("processing time budget exceeded");
+            }
+            if (nanoTime.getAsLong() >= visibilityExpiresAt.get()) {
+                throw new SqsVisibilityException("visibility expired before acknowledgement");
             }
             if (extensionFailure.get() != null) {
                 throw new SqsVisibilityException("visibility extension failed");

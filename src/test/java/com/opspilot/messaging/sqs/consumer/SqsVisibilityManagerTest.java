@@ -96,7 +96,7 @@ class SqsVisibilityManagerTest {
                 anyLong(),
                 any(TimeUnit.class)
         );
-        doThrow(new IllegalStateException("network unavailable"))
+        doThrow(software.amazon.awssdk.core.exception.ApiCallTimeoutException.create(10_000L))
                 .when(sqsClient)
                 .changeMessageVisibility(any(ChangeMessageVisibilityRequest.class));
 
@@ -107,4 +107,12 @@ class SqsVisibilityManagerTest {
                 lease::verifyAcknowledgementAllowed
         );
     }
+    @Test
+    void delayedSchedulerMustNotAcknowledgeExpiredVisibility() {
+        var lease = manager.start("receipt", UUID.randomUUID());
+        nanoTime.addAndGet(java.time.Duration.ofSeconds(121).toNanos());
+        assertThrows(SqsVisibilityException.class, lease::verifyAcknowledgementAllowed);
+        lease.close();
+    }
+
 }
