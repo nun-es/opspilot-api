@@ -16,7 +16,7 @@ O fluxo de tickets inclui histórico de alterações, comentários, atribuição
 - Maven 3.9.16 por meio do Maven Wrapper;
 - PostgreSQL 17 com pgvector;
 - Flyway para versionamento do banco de dados;
-- RabbitMQ 4 para processamento assíncrono;
+- RabbitMQ 4 e Amazon SQS opcional para processamento assíncrono;
 - Ollama para geração de análises e embeddings;
 - Springdoc OpenAPI para documentação da API;
 - MapStruct e Lombok;
@@ -30,8 +30,11 @@ flowchart LR
     Client[Cliente HTTP] --> API[Spring Boot API]
     API --> DB[(PostgreSQL + pgvector)]
     DB -->|Transactional Outbox| Publisher[Publicador com retry]
-    Publisher --> MQ[RabbitMQ]
-    MQ --> AI[Consumidores de análise e embeddings]
+    Publisher -->|destino RABBITMQ| MQ[RabbitMQ]
+    Publisher -->|destino SQS| SQS[Amazon SQS Standard]
+    SQS --> Consumer[Consumer TicketCreated]
+    Consumer --> AI[Serviço de análise de IA]
+    MQ --> AI
     AI --> Ollama[Ollama]
     AI --> DB
     MQ --> Mail[Consumidor de convites por e-mail]
@@ -39,7 +42,87 @@ flowchart LR
 
 A API REST concentra autenticação, autorização e regras de negócio. Os dados de domínio possuem `tenant_id`, e as consultas usam o tenant presente no JWT para limitar o acesso à organização autenticada. O Flyway aplica as migrations na inicialização e o Hibernate valida o schema.
 
-Ao criar um ticket, a aplicação grava o evento na tabela `outbox_events` na mesma transação. Um publicador bloqueia lotes pendentes com `SKIP LOCKED`, envia mensagens persistentes ao RabbitMQ, aguarda a confirmação do broker e repete falhas com backoff exponencial. A entrega é *at least once*: o identificador estável do Outbox segue no `messageId`, e a análise de IA é idempotente por ticket. O consumidor consulta tickets resolvidos semelhantes com pgvector, envia o contexto ao Ollama e persiste a sugestão. Ao resolver um ticket, outro fluxo assíncrono gera e armazena seu embedding. Convites de usuários também são enviados por uma fila dedicada.
+Ao criar um ticket, a aplicação grava o evento na tabela `outbox_events` na mesma transação (Transactional Outbox). Cada evento registra seu destino: RabbitMQ por padrão ou SQS para `TicketCreated`. Alterar o provider não redireciona eventos antigos. O publicador bloqueia lotes pendentes com `SKIP LOCKED`, aguarda a confirmação do RabbitMQ ou a aceitação de `SendMessage` pelo SQS e repete falhas com backoff exponencial. A entrega é pelo menos uma vez: o identificador estável do Outbox segue no `messageId` do RabbitMQ ou no atributo `eventId` do SQS. A análise de IA é idempotente por ticket e tenant. O consumidor consulta tickets resolvidos semelhantes com pgvector, envia o contexto ao Ollama e persiste a sugestão. Ao resolver um ticket, outro fluxo assíncrono gera e armazena seu embedding. Convites de usuários também são enviados por uma fila dedicada.
+
+## Amazon SQS: publicação e consumo
+
+Somente `TicketCreated` pode usar SQS. Embeddings de resolução, correlação de incidentes, alertas de SLA e convites continuam no RabbitMQ; ele ainda é necessário para a aplicação completa. Os dois transportes reutilizam o mesmo serviço de análise, sem duplicar regras de negócio. São suportadas filas **Standard**, com URL regional HTTPS (`https://sqs.<região>.amazonaws.com/<conta>/<fila>`; domínio `.amazonaws.com.cn` na China), não FIFO.
+
+### Producer e Consumer independentes
+
+| Configuração | Padrão | Efeito |
+| --- | --- | --- |
+| `OPSPILOT_TICKET_CREATED_PROVIDER` | `rabbitmq` | Destino de novos eventos do Outbox: `rabbitmq` ou `sqs` |
+| `OPSPILOT_AWS_SQS_ENABLED` | `false` | Cria cliente AWS e Producer SQS |
+| `AWS_REGION` | `us-east-1` | Região do cliente, correspondente à URL |
+| `OPSPILOT_AWS_SQS_QUEUE_URL` | vazio | URL da fila principal existente |
+| `OPSPILOT_AWS_SQS_CONSUMER_ENABLED` | `false` | Habilita consumo e validação obrigatória da DLQ |
+| `OPSPILOT_AWS_SQS_VERIFY_ON_STARTUP` | `false` | Diagnóstico adicional de atributos da fila |
+| `OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT` | `5` | Deve coincidir com `RedrivePolicy.maxReceiveCount` |
+| `OPSPILOT_AWS_SQS_CONSUMER_WAIT_TIME` | `20s` | Long polling |
+| `OPSPILOT_AWS_SQS_VISIBILITY_TIMEOUT` | `120s` | Invisibilidade por recebimento/renovação |
+| `OPSPILOT_AWS_SQS_VISIBILITY_EXTENSION_INTERVAL` | `60s` | Intervalo das renovações |
+| `OPSPILOT_AWS_SQS_MAX_PROCESSING_DURATION` | `5m` | Orçamento de renovação e confirmação |
+| `AI_PROCESSING_LEASE_DURATION` | `6m` | Reserva de processamento no PostgreSQL |
+
+Selecionar `sqs` exige integração habilitada, Producer disponível e URL válida já na inicialização, mesmo com Consumer desligado. Essa validação do Producer é local: não testa credenciais nem autorização por envio. Erros posteriores de rede, credenciais ou autorização permanecem sujeitos ao retry do Outbox.
+
+O Consumer pode ficar desligado temporariamente (`OPSPILOT_AWS_SQS_CONSUMER_ENABLED=false`) sem parar a publicação. Também pode ficar ligado com provider `rabbitmq` para drenar mensagens antigas. Desabilitar toda a integração exige provider `rabbitmq`, Consumer desligado e `OPSPILOT_AWS_SQS_ENABLED=false`. Eventos SQS já pendentes no Outbox exigem que a integração continue disponível até sua publicação; eles não são redirecionados automaticamente.
+
+### Idempotência, lease e visibility
+
+O Consumer usa long polling, concorrência de uma mensagem por instância e valida corpo JSON e atributos `eventId`, `eventType`, `tenantId` e `aggregateId`. Exclui a mensagem apenas após persistir a análise e verificar o orçamento de visibilidade. Uma entrega repetida de análise concluída não chama a IA novamente.
+
+A preparação usa bloqueios PostgreSQL e grava um token exclusivo com lease de seis minutos. Conclusão, liberação e falha do proprietário respeitam o token atual. Uma decisão terminal por esgotamento de tentativas nunca remove o claim ativo de outro worker. Claims expirados podem ser assumidos com um novo token; o worker antigo perde o direito de alterar o trabalho.
+
+A invisibilidade de 120 segundos é renovada a cada 60 segundos enquanto houver orçamento de cinco minutos. A lease de seis minutos fornece uma margem adicional para persistência e recuperação. A inicialização exige `processing lease > max processing duration`, `extension interval + 10s < visibility timeout` e `(maxReceiveCount - 1) × visibility timeout > processing lease`, para permitir uma tentativa após expirar uma reserva abandonada. Tempos enviados ao SQS usam segundos inteiros.
+
+O orçamento de cinco minutos não interrompe à força consultas ou chamadas de IA: ao excedê-lo, a mensagem não é confirmada e a renovação termina. Uma operação externa já iniciada pode continuar. Ajuste também os timeouts do Ollama e do banco se mudar esses limites.
+
+### Timeouts e retries
+
+Há um único cliente SQS e um pool HTTP compartilhado. Os limites abaixo são definidos em `SqsTimeouts`; o SDK usa no máximo três tentativas por chamada, sempre subordinadas ao orçamento total. O timeout HTTP de conexão e de aquisição do pool é de 2s; o de socket é de 25s, suficiente para long polling de 20s. Para operações curtas, o limite de tentativa de API interrompe a chamada antes do timeout de socket.
+
+| Operação | Por tentativa | Total, incluindo retries |
+| --- | --- | --- |
+| `SendMessage` | 5s | 15s |
+| `ReceiveMessage` | 25s | 55s |
+| `DeleteMessage` | 5s | 15s |
+| `ChangeMessageVisibility` | 3s | 10s |
+| `GetQueueAttributes` | 5s | 15s |
+
+O timeout de publicação limita cada envio dentro da transação Outbox, não o lote completo. Uma falha de publicação agenda novo envio com backoff. Falhas de polling usam backoff de 1s até 30s. Falhas de processamento mantêm a mensagem na fila para nova entrega após a visibilidade expirar; o retry de processamento e a DLQ são controlados pelo SQS.
+
+### DLQ e reconciliação
+
+Antes de iniciar o polling, o Consumer consulta somente `GetQueueAttributes(RedrivePolicy)` na fila principal. A política precisa conter `maxReceiveCount` igual ao da aplicação e `deadLetterTargetArn` válido, de uma fila Standard distinta na mesma conta e região. Política ausente, inválida, incompatível ou inacessível impede a inicialização com erro claro, mesmo com `VERIFY_ON_STARTUP=false`. A aplicação não cria nem altera filas ou políticas IAM. A permissão de leitura é `sqs:GetQueueAttributes` na fila principal, já usada pelo diagnóstico; não é necessário ler ou consumir a DLQ para essa validação.
+
+A verificação sintática do ARN não comprova a existência, retenção nem permissões da DLQ de destino. Essas propriedades pertencem ao provisionamento da infraestrutura. Mudanças feitas na AWS após a inicialização também exigem revalidação/reinício.
+
+Na última falha de processamento, a aplicação tenta marcar a análise como `FAILED`, preservando análises concluídas e claims ativos. Há uma fronteira não transacional entre PostgreSQL e SQS: queda do processo, indisponibilidade do banco na última entrega, mensagem inválida, esgotamento de recebimentos durante um claim ativo ou alteração posterior da política podem deixar uma mensagem na DLQ com análise `PENDING` (ou sem análise). Não existe reconciliador automático nesta etapa. Inspecione DLQ e logs, consulte o estado por ticket/tenant, aguarde a expiração de claims ativos e faça reconciliação ou redrive supervisionado. Nunca remova um claim válido para forçar a reconciliação.
+
+A entrega pelo menos uma vez também permite publicação duplicada após timeout de envio ou queda antes do commit do Outbox, e reentrega após sucesso no banco seguido de falha no `DeleteMessage`. Tokens e idempotência protegem a persistência, mas não prometem execução única da chamada externa ao modelo.
+
+### Desenvolvimento local
+
+O fluxo local padrão continua sem AWS: configure `.env` a partir de `.env.example` e execute `docker compose up --build -d`. Para usar SQS, a fila principal e a DLQ devem existir previamente; configure a política fora da aplicação. Informe a URL real e os caminhos locais de configuração/cache AWS no `.env`, sem versionar credenciais. O SDK utiliza a cadeia padrão de credenciais (perfil local, identidade de workload ou role, conforme o ambiente).
+
+Para executar com o override AWS, configure no `.env`:
+
+```dotenv
+OPSPILOT_TICKET_CREATED_PROVIDER=sqs
+OPSPILOT_AWS_SQS_CONSUMER_ENABLED=true
+OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT=5
+AWS_PROFILE=opspilot
+AWS_REGION=us-east-1
+# Informe OPSPILOT_AWS_SQS_QUEUE_URL e os caminhos AWS locais existentes.
+```
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.aws.yaml up --build -d
+```
+
+O override habilita o cliente SQS e monta configuração/cache AWS externos ao repositório. Para execução direta na JVM, carregue seu ambiente e defina também `OPSPILOT_AWS_SQS_ENABLED=true` antes de `./mvnw spring-boot:run`. Essa execução com Consumer habilitado consulta a AWS no startup; os testes automatizados usam mocks ou HTTP em loopback e não fazem chamadas reais à AWS.
 
 ## Funcionalidades
 
