@@ -1,6 +1,7 @@
 package com.opspilot.messaging.sqs;
 
 import com.opspilot.messaging.config.SqsProperties;
+import com.opspilot.messaging.config.SqsTimeouts;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.GetQueueAttributesRequest;
@@ -48,6 +49,7 @@ public class SqsAccessVerifier {
 
         GetQueueAttributesRequest request = GetQueueAttributesRequest.builder()
                 .queueUrl(queueUrl)
+                .overrideConfiguration(SqsTimeouts.ATTRIBUTES.override())
                 .attributeNames(
                         QueueAttributeName.VISIBILITY_TIMEOUT,
                         QueueAttributeName.RECEIVE_MESSAGE_WAIT_TIME_SECONDS,

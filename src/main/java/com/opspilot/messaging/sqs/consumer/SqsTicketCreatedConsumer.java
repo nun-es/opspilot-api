@@ -2,6 +2,7 @@ package com.opspilot.messaging.sqs.consumer;
 
 import com.opspilot.messaging.config.SqsConsumerProperties;
 import com.opspilot.messaging.config.SqsProperties;
+import com.opspilot.messaging.config.SqsTimeouts;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -91,6 +92,7 @@ public class SqsTicketCreatedConsumer implements SmartLifecycle {
     private void pollLoop() {
         ReceiveMessageRequest request = ReceiveMessageRequest.builder()
                 .queueUrl(sqsProperties.queueUrl())
+                .overrideConfiguration(SqsTimeouts.RECEIVE.override())
                 .waitTimeSeconds(consumerProperties.waitTimeSeconds())
                 .visibilityTimeout(
                         consumerProperties.visibilityTimeoutSeconds()

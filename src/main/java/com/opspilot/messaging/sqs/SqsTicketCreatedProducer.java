@@ -2,6 +2,7 @@ package com.opspilot.messaging.sqs;
 
 import com.opspilot.messaging.config.OutboxDestination;
 import com.opspilot.messaging.config.SqsProperties;
+import com.opspilot.messaging.config.SqsTimeouts;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import com.opspilot.messaging.producer.TicketCreatedPublisher;
 import com.opspilot.model.OutboxEvent;
@@ -106,6 +107,7 @@ public class SqsTicketCreatedProducer implements TicketCreatedPublisher {
         try {
             return SendMessageRequest.builder()
                     .queueUrl(properties.queueUrl())
+                    .overrideConfiguration(SqsTimeouts.SEND.override())
                     .messageBody(objectMapper.writeValueAsString(event))
                     .messageAttributes(Map.of(
                             "eventId", attribute(outboxEventId.toString()),

@@ -5,6 +5,7 @@ import com.opspilot.exception.TicketAiAnalysisInProgressException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.messaging.config.SqsConsumerProperties;
 import com.opspilot.messaging.config.SqsProperties;
+import com.opspilot.messaging.config.SqsTimeouts;
 import com.opspilot.service.TicketAiAnalysisPersistenceService;
 import com.opspilot.service.TicketAiService;
 import lombok.extern.slf4j.Slf4j;
@@ -74,6 +75,7 @@ public class SqsTicketCreatedMessageHandler {
             lease.verifyAcknowledgementAllowed();
             sqsClient.deleteMessage(DeleteMessageRequest.builder()
                     .queueUrl(sqsProperties.queueUrl())
+                    .overrideConfiguration(SqsTimeouts.DELETE.override())
                     .receiptHandle(parsed.receiptHandle())
                     .build());
             log.info(

@@ -173,4 +173,13 @@ class SqsTicketCreatedProducerTest {
     private TicketCreatedEvent event() {
         return new TicketCreatedEvent(UUID.randomUUID(), UUID.randomUUID());
     }
+    @Test
+    void shouldClassifySendTimeoutWithoutConfirmingPublication() {
+        when(sqsClient.sendMessage(any(SendMessageRequest.class)))
+                .thenThrow(software.amazon.awssdk.core.exception.ApiCallTimeoutException.create(15_000L));
+        SqsPublicationException failure = assertThrows(SqsPublicationException.class,
+                () -> producer.publish(UUID.randomUUID(), new TicketCreatedEvent(UUID.randomUUID(), UUID.randomUUID())));
+        assertEquals(CONNECTIVITY, failure.getFailureType());
+    }
+
 }
