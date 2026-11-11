@@ -1,5 +1,6 @@
 package com.opspilot.messaging.config;
 
+import com.opspilot.messaging.sqs.consumer.SqsConsumerStartupValidator;
 import com.opspilot.messaging.sqs.consumer.SqsTicketCreatedConsumer;
 import com.opspilot.messaging.sqs.consumer.SqsTicketCreatedContract;
 import com.opspilot.messaging.sqs.consumer.SqsTicketCreatedMessageHandler;
@@ -7,6 +8,7 @@ import com.opspilot.messaging.sqs.consumer.SqsVisibilityManager;
 import com.opspilot.service.TicketAiAnalysisPersistenceService;
 import com.opspilot.service.TicketAiService;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -14,6 +16,7 @@ import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -85,8 +88,12 @@ public class SqsConsumerConfig {
             SqsClient sqsClient,
             SqsProperties sqsProperties,
             SqsConsumerProperties consumerProperties,
-            SqsTicketCreatedMessageHandler messageHandler
+            SqsTicketCreatedMessageHandler messageHandler,
+            ObjectMapper objectMapper,
+            @Value("${app.ai.processing-lease-duration:6m}") Duration processingLease
     ) {
+        SqsConsumerStartupValidator.validate(sqsClient, sqsProperties,
+                consumerProperties, processingLease, objectMapper);
         return new SqsTicketCreatedConsumer(
                 sqsClient,
                 sqsProperties,

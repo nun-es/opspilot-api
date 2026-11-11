@@ -26,6 +26,9 @@ public record SqsConsumerProperties(
                 Duration.ofHours(12),
                 "visibility timeout"
         );
+        if (waitTime.getNano() != 0 || visibilityTimeout.getNano() != 0) {
+            throw new IllegalArgumentException("SQS wait time and visibility timeout must use whole seconds");
+        }
         requirePositive(visibilityExtensionInterval, "visibility extension interval");
         requirePositive(maxProcessingDuration, "maximum processing duration");
         requirePositive(errorBackoffInitial, "initial error backoff");
