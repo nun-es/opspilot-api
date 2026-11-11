@@ -276,6 +276,48 @@ class TicketAiAnalysisPersistenceServiceTest {
         verify(analysisRepository).saveAndFlush(analysis);
     }
 
+
+    @Test
+    void staleWorkerCannotFailOrReleaseAnotherClaim() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID current = UUID.randomUUID();
+        TicketAiAnalysis analysis = new TicketAiAnalysis(ticket(tenantId, ticketId), MODEL);
+        analysis.claimProcessing(current, Instant.now().plusSeconds(60));
+        when(analysisRepository.findForProcessing(ticketId, tenantId)).thenReturn(Optional.of(analysis));
+        service.markFailedForClaim(ticketId, tenantId, UUID.randomUUID());
+        service.releaseClaim(ticketId, tenantId, UUID.randomUUID());
+        service.markFailed(ticketId, tenantId);
+        assertEquals(current, analysis.getProcessingToken());
+        assertEquals(AiAnalysisStatus.PENDING, analysis.getStatus());
+        verify(analysisRepository, never()).saveAndFlush(analysis);
+    }
+
+    @Test
+    void ownerCanFailItsOwnClaim() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID token = UUID.randomUUID();
+        TicketAiAnalysis analysis = new TicketAiAnalysis(ticket(tenantId, ticketId), MODEL);
+        analysis.claimProcessing(token, Instant.now().plusSeconds(60));
+        when(analysisRepository.findForProcessing(ticketId, tenantId)).thenReturn(Optional.of(analysis));
+        service.markFailedForClaim(ticketId, tenantId, token);
+        assertEquals(AiAnalysisStatus.FAILED, analysis.getStatus());
+        assertEquals(null, analysis.getProcessingToken());
+    }
+
+    @Test
+    void terminalDecisionCanFailAnExpiredClaim() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketAiAnalysis analysis = new TicketAiAnalysis(ticket(tenantId, ticketId), MODEL);
+        analysis.claimProcessing(UUID.randomUUID(), Instant.now().minusSeconds(1));
+        when(analysisRepository.findForProcessing(ticketId, tenantId)).thenReturn(Optional.of(analysis));
+        service.markFailed(ticketId, tenantId);
+        assertEquals(AiAnalysisStatus.FAILED, analysis.getStatus());
+        assertEquals(null, analysis.getProcessingToken());
+    }
+
     private Ticket ticket(UUID tenantId, UUID ticketId) {
         Tenant tenant = new Tenant("Tenant", "tenant-" + tenantId);
         ReflectionTestUtils.setField(tenant, "id", tenantId);

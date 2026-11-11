@@ -147,9 +147,25 @@ public class TicketAiAnalysisPersistenceService {
                 });
     }
 
+    /** Terminal retry decision: only unclaimed/expired work may be failed. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markFailed(UUID ticketId, UUID tenantId) {
+        // Terminal delivery decision, not a worker-owned transition. Never revoke
+        // a live claim: a duplicate delivery may already have started new work.
         analysisRepository.findForProcessing(ticketId, tenantId)
+                .filter(analysis -> analysis.getStatus() != AiAnalysisStatus.COMPLETED)
+                .filter(analysis -> !analysis.hasActiveProcessingClaim(Instant.now()))
+                .ifPresent(analysis -> {
+                    analysis.fail();
+                    analysisRepository.saveAndFlush(analysis);
+                });
+    }
+
+    /** Worker-owned failure: like completion/release, fenced by the current token. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markFailedForClaim(UUID ticketId, UUID tenantId, UUID processingToken) {
+        analysisRepository.findForProcessing(ticketId, tenantId)
+                .filter(analysis -> analysis.isClaimedBy(processingToken))
                 .filter(analysis -> analysis.getStatus() != AiAnalysisStatus.COMPLETED)
                 .ifPresent(analysis -> {
                     analysis.fail();
