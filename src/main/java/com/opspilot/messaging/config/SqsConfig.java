@@ -24,23 +24,13 @@ public class SqsConfig {
             name = "enabled",
             havingValue = "true"
     )
-    public DefaultCredentialsProvider sqsCredentialsProvider() {
-        return DefaultCredentialsProvider.builder().build();
-    }
-
-    @Bean(destroyMethod = "close")
-    @ConditionalOnProperty(
-            prefix = "opspilot.aws.sqs",
-            name = "enabled",
-            havingValue = "true"
-    )
     public SqsClient sqsClient(
             SqsProperties properties,
-            DefaultCredentialsProvider sqsCredentialsProvider
+            DefaultCredentialsProvider awsCredentialsProvider
     ) {
         return SqsClient.builder()
                 .region(Region.of(properties.region()))
-                .credentialsProvider(sqsCredentialsProvider)
+                .credentialsProvider(awsCredentialsProvider)
                 .httpClientBuilder(Apache5HttpClient.builder()
                         .connectionTimeout(Duration.ofSeconds(2))
                         .connectionAcquisitionTimeout(Duration.ofSeconds(2))

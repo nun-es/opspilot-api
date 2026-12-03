@@ -61,6 +61,11 @@ opspilot:
         shutdown-timeout: ${OPSPILOT_AWS_SQS_SHUTDOWN_TIMEOUT:5s}
         dlq-max-receive-count: ${OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT:5}
 
+    s3:
+      enabled: ${OPSPILOT_AWS_S3_ENABLED:false}
+      region: ${AWS_REGION:us-east-1}
+      bucket: ${AWS_S3_BUCKET}
+
 app:
   outbox:
     scheduling-enabled: ${OUTBOX_SCHEDULING_ENABLED:true}
