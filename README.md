@@ -189,6 +189,8 @@ O Docker Compose lê o `.env` automaticamente. Os valores versionados em `.env.e
 | `OLLAMA_EMBEDDING_MODEL` | Modelo de embeddings de 768 dimensões | `nomic-embed-text` |
 | `RAG_MIN_SIMILARITY` | Similaridade mínima entre `0` e `1` | `0.75` |
 | `BACKUP_RETENTION_DAYS` | Dias de retenção dos dumps gerados pelo serviço de backup | `14` |
+| `OPSPILOT_AWS_S3_ENABLED` | Habilita os anexos de tickets (upload por URL pré-assinada no S3). Com `false`, os endpoints `/api/v1/tickets/{ticketId}/attachments` não existem e `GET /api/v1/features` informa `ticketAttachmentsEnabled: false` | `false` |
+| `OPSPILOT_AWS_S3_BUCKET` | Bucket S3 dos anexos; obrigatório quando `OPSPILOT_AWS_S3_ENABLED=true` | vazio |
 
 O `.env` está ignorado pelo Git. Não armazene tokens, senhas reais ou outros segredos no `.env.example`.
 

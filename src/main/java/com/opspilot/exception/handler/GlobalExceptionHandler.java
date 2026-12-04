@@ -3,6 +3,7 @@ package com.opspilot.exception.handler;
 import com.opspilot.exception.EmailAlreadyInUseException;
 import com.opspilot.exception.InvalidSlaPolicyException;
 import com.opspilot.exception.InvalidInvitationException;
+import com.opspilot.exception.InvalidAttachmentStateException;
 import com.opspilot.exception.InvalidTicketStateException;
 import com.opspilot.exception.ManagedServiceAlreadyExistsException;
 import com.opspilot.exception.ManagedServiceNotFoundException;
@@ -17,6 +18,7 @@ import com.opspilot.exception.TenantMismatchException;
 import com.opspilot.exception.TenantNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.exception.TicketAiAnalysisNotFoundException;
+import com.opspilot.exception.TicketAttachmentNotFoundException;
 import com.opspilot.exception.TicketSlaAlertNotFoundException;
 import com.opspilot.exception.UserNotFoundException;
 import com.opspilot.exception.InvalidProfilePasswordException;
@@ -304,6 +306,18 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(InvalidAttachmentStateException.class)
+    public ProblemDetail handleInvalidAttachmentState(
+            InvalidAttachmentStateException exception
+    ) {
+        return buildProblem(
+                HttpStatus.CONFLICT,
+                "Invalid attachment state",
+                exception.getMessage(),
+                "INVALID_ATTACHMENT_STATE"
+        );
+    }
+
     @ExceptionHandler({
             TeamNotFoundException.class,
             TeamMemberNotFoundException.class,
@@ -312,6 +326,7 @@ public class GlobalExceptionHandler {
             TenantNotFoundException.class,
             TicketNotFoundException.class,
             TicketAiAnalysisNotFoundException.class,
+            TicketAttachmentNotFoundException.class,
             TicketSlaAlertNotFoundException.class,
             UserNotFoundException.class
     })

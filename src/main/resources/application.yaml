@@ -64,7 +64,7 @@ opspilot:
     s3:
       enabled: ${OPSPILOT_AWS_S3_ENABLED:false}
       region: ${AWS_REGION:us-east-1}
-      bucket: ${AWS_S3_BUCKET}
+      bucket: ${OPSPILOT_AWS_S3_BUCKET:${AWS_S3_BUCKET:}}
 
 app:
   outbox:
