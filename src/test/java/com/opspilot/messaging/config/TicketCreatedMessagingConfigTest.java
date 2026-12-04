@@ -1,5 +1,6 @@
 package com.opspilot.messaging.config;
 
+import com.opspilot.config.AwsCredentialsConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -9,7 +10,7 @@ class TicketCreatedMessagingConfigTest {
 
     private final ApplicationContextRunner contextRunner =
             new ApplicationContextRunner()
-                    .withUserConfiguration(TicketCreatedMessagingConfig.class);
+                    .withUserConfiguration(TicketCreatedMessagingConfig.class, AwsCredentialsConfig.class);
 
     @Test
     void shouldUseRabbitMqByDefault() {

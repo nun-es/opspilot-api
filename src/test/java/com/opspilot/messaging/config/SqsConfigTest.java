@@ -1,5 +1,6 @@
 package com.opspilot.messaging.config;
 
+import com.opspilot.config.AwsCredentialsConfig;
 import com.opspilot.messaging.sqs.SqsAccessVerificationRunner;
 import com.opspilot.messaging.sqs.SqsAccessVerifier;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,7 @@ class SqsConfigTest {
     @Test
     void shouldCreateSqsClientWithConfiguredRegionWithoutCallingAws() {
         contextRunner
+                .withUserConfiguration(AwsCredentialsConfig.class)
                 .withPropertyValues(
                         "opspilot.aws.sqs.enabled=true",
                         "opspilot.aws.sqs.region=us-east-1",
@@ -64,6 +66,7 @@ class SqsConfigTest {
     @Test
     void shouldCreateExplicitVerificationRunnerOnlyWhenRequested() {
         contextRunner
+                .withUserConfiguration(AwsCredentialsConfig.class)
                 .withPropertyValues(
                         "opspilot.aws.sqs.enabled=true",
                         "opspilot.aws.sqs.verify-on-startup=true"
