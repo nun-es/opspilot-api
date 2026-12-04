@@ -52,7 +52,9 @@ public class OpenApiConfig {
                         new Tag().name("Managed Services").description("Organization managed service management"),
                         new Tag().name("SLA Policies").description("Organization SLA policy management"),
                         new Tag().name("Dashboard").description("Tenant-scoped management indicators for tickets and SLAs"),
-                        new Tag().name("Tickets").description("Organization ticket management")
+                        new Tag().name("Tickets").description("Organization ticket management"),
+                        new Tag().name("Ticket Attachments").description("Ticket file attachments uploaded through presigned URLs. Available only when S3 is enabled"),
+                        new Tag().name("Features").description("Optional features enabled in this deployment")
                 ));
     }
 

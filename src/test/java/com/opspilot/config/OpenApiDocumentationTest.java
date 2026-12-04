@@ -2,16 +2,19 @@ package com.opspilot.config;
 
 import com.opspilot.controller.AuthController;
 import com.opspilot.controller.DashboardController;
+import com.opspilot.controller.FeaturesController;
 import com.opspilot.controller.OrganizationController;
 import com.opspilot.controller.ManagedServiceController;
 import com.opspilot.controller.SlaPolicyController;
 import com.opspilot.controller.TeamController;
 import com.opspilot.controller.TeamMemberController;
+import com.opspilot.controller.TicketAttachmentController;
 import com.opspilot.controller.TicketController;
 import com.opspilot.controller.TicketSlaAlertController;
 import com.opspilot.controller.UserController;
 import com.opspilot.controller.IncidentController;
 import com.opspilot.service.AuthService;
+import com.opspilot.storage.s3.S3Properties;
 import com.opspilot.service.DashboardService;
 import com.opspilot.service.OrganizationService;
 import com.opspilot.service.ManagedServiceService;
@@ -19,6 +22,7 @@ import com.opspilot.service.SlaPolicyService;
 import com.opspilot.service.TeamMemberService;
 import com.opspilot.service.TeamService;
 import com.opspilot.service.TicketHistoryService;
+import com.opspilot.service.TicketAttachmentService;
 import com.opspilot.service.TicketCommentService;
 import com.opspilot.service.TicketService;
 import com.opspilot.service.TicketSlaAlertService;
@@ -50,7 +54,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest({
+@WebMvcTest(controllers = {
         AuthController.class,
         OrganizationController.class,
         UserController.class,
@@ -59,10 +63,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ManagedServiceController.class,
         SlaPolicyController.class,
         TicketController.class,
+        TicketAttachmentController.class,
+        FeaturesController.class,
         TicketSlaAlertController.class,
         DashboardController.class,
         IncidentController.class
-})
+}, properties = "opspilot.aws.s3.enabled=true")
 @Import({SecurityConfig.class, OpenApiConfig.class})
 @ImportAutoConfiguration({
         SpringDocConfiguration.class,
@@ -102,6 +108,10 @@ class OpenApiDocumentationTest {
     private TicketHistoryService ticketHistoryService;
     @MockitoBean
     private TicketCommentService ticketCommentService;
+    @MockitoBean
+    private TicketAttachmentService ticketAttachmentService;
+    @MockitoBean
+    private S3Properties s3Properties;
     @MockitoBean
     private TicketSlaAlertService ticketSlaAlertService;
     @MockitoBean
@@ -211,6 +221,29 @@ class OpenApiDocumentationTest {
                         .value("#/components/schemas/TicketCommentResponse"))
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/comments'].get.security[0].bearerAuth")
                         .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].post.tags[0]")
+                        .value("Ticket Attachments"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].post.requestBody.content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/RequestUploadAttachmentRequest"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].post.responses['201'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/PresignedUploadResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].post.security[0].bearerAuth")
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].get.responses['200'].content['*/*'].schema.items['$ref']")
+                        .value("#/components/schemas/TicketAttachmentResponse"))
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments'].get.security[0].bearerAuth")
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments/{attachmentId}/confirm'].post.responses['204']")
+                        .exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments/{attachmentId}/confirm'].post.responses['409']")
+                        .exists())
+                .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/attachments/{attachmentId}/confirm'].post.security[0].bearerAuth")
+                        .isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/features'].get.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/features'].get.responses['200'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/FeaturesResponse"))
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/priority'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/resolve'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/tickets/{ticketId}/resolve'].post.summary")

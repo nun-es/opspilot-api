@@ -1,4 +1,3 @@
-
 package com.opspilot.repository;
 
 import com.opspilot.model.TicketAttachment;
@@ -11,12 +10,13 @@ import java.util.UUID;
 public interface TicketAttachmentRepository
         extends JpaRepository<TicketAttachment, UUID> {
 
-    Optional<TicketAttachment> findByIdAndTicket_Tenant_Id(
+    Optional<TicketAttachment> findByIdAndTicket_IdAndTicket_Tenant_Id(
             UUID attachmentId,
+            UUID ticketId,
             UUID tenantId
     );
 
-    List<TicketAttachment> findAllByTicket_IdAndTicket_Tenant_Id(
+    List<TicketAttachment> findAllByTicket_IdAndTicket_Tenant_IdOrderByCreatedAtAsc(
             UUID ticketId,
             UUID tenantId
     );
