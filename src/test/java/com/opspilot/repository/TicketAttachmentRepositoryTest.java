@@ -97,12 +97,12 @@ class TicketAttachmentRepositoryTest extends PostgresIntegrationTest {
     }
 
     private TicketAttachment attachment(Ticket ticket, String filename) {
-        return TicketAttachment.builder()
-                .ticket(ticket)
-                .originalFilename(filename)
-                .storageKey("tickets/" + ticket.getId() + "/attachments/" + UUID.randomUUID())
-                .contentType("image/png")
-                .sizeBytes(1024L)
-                .build();
+        return new TicketAttachment(
+                ticket,
+                filename,
+                "tickets/" + ticket.getId() + "/attachments/" + UUID.randomUUID(),
+                "image/png",
+                1024L
+        );
     }
 }

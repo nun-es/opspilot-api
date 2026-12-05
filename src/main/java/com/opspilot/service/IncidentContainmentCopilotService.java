@@ -12,6 +12,7 @@ import com.opspilot.model.Ticket;
 import com.opspilot.repository.IncidentContainmentAnalysisRepository;
 import com.opspilot.repository.SimilarTicketProjection;
 import com.opspilot.repository.TicketRepository;
+import com.opspilot.util.Sha256;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -19,9 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -126,7 +124,7 @@ public class IncidentContainmentCopilotService {
                         + ":" + t.getStatus() + ":" + t.getPriority() + ":" + (t.getAssignedUser() == null ? "none" : t.getAssignedUser().getId())
                         + ":" + t.getFirstResponseDueAt() + ":" + t.getResolutionDueAt()).collect(Collectors.joining("|"))
                 + "|" + priorities.stream().map(p -> p.ticketId() + ":" + p.slaState()).collect(Collectors.joining("|"));
-        return new Snapshot(incident, tickets, Set.copyOf(ids), now, priorities, summary, sha256(source));
+        return new Snapshot(incident, tickets, Set.copyOf(ids), now, priorities, summary, Sha256.hex(source));
     }
 
     private IncidentContainmentResponse response(Snapshot snapshot, UUID tenantId, UUID userId, boolean privileged) {
@@ -238,10 +236,6 @@ public class IncidentContainmentCopilotService {
         if (text == null) return "";
         String oneLine = text.replaceAll("\\s+", " ").replace('<', '‹').replace('>', '›');
         return oneLine.substring(0, Math.min(oneLine.length(), max));
-    }
-    private String sha256(String text) {
-        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
-        catch (NoSuchAlgorithmException exception) { throw new IllegalStateException(exception); }
     }
     private IncidentContainmentResponse failed(Snapshot snapshot, String status, String historyStatus) {
         return new IncidentContainmentResponse(snapshot.now(), snapshot.summary(), snapshot.priorities(), hypothesis(snapshot),

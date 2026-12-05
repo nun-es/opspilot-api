@@ -8,6 +8,7 @@ import com.opspilot.dto.response.TicketResponse;
 import com.opspilot.enums.AiAnalysisStatus;
 import com.opspilot.enums.AiReviewStatus;
 import com.opspilot.exception.AiProviderPermanentException;
+import com.opspilot.exception.InvalidAiAnalysisStateException;
 import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.mapper.TicketAiAnalysisMapper;
 import com.opspilot.model.TicketAiAnalysis;
@@ -146,21 +147,7 @@ public class TicketAiService {
     @Transactional
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public TicketResponse acceptSuggestion(UUID ticketId, UUID tenantId, UUID userId) {
-        TicketAiAnalysis analysis = ticketAiAnalysisRepository
-                .findByTicketIdAndTenantId(ticketId, tenantId)
-                .orElseThrow(TicketAiAnalysisNotFoundException::new);
-
-        if (analysis.getStatus() != AiAnalysisStatus.COMPLETED) {
-            throw new IllegalStateException(
-                    "AI analysis is not completed"
-            );
-        }
-
-        if (analysis.getReviewStatus() != AiReviewStatus.PENDING) {
-            throw new IllegalStateException(
-                    "AI analysis has already been reviewed"
-            );
-        }
+        TicketAiAnalysis analysis = findAnalysisAwaitingReview(ticketId, tenantId);
 
         ticketService.changePriority(ticketId, tenantId, userId, analysis.getSuggestedPriority());
 
@@ -183,24 +170,25 @@ public class TicketAiService {
     @Transactional
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'AGENT')")
     public TicketAiAnalysisResponse rejectSuggestion(UUID ticketId, UUID tenantId) {
+        TicketAiAnalysis analysis = findAnalysisAwaitingReview(ticketId, tenantId);
+
+        analysis.reject();
+
+        return ticketAiAnalysisMapper.toResponse(analysis);
+    }
+
+    private TicketAiAnalysis findAnalysisAwaitingReview(UUID ticketId, UUID tenantId) {
         TicketAiAnalysis analysis = ticketAiAnalysisRepository
                 .findByTicketIdAndTenantId(ticketId, tenantId)
                 .orElseThrow(TicketAiAnalysisNotFoundException::new);
 
         if (analysis.getStatus() != AiAnalysisStatus.COMPLETED) {
-            throw new IllegalStateException(
-                    "AI analysis is not completed"
-            );
+            throw new InvalidAiAnalysisStateException("AI analysis is not completed");
         }
-
         if (analysis.getReviewStatus() != AiReviewStatus.PENDING) {
-            throw new IllegalStateException(
-                    "AI analysis has already been reviewed"
-            );
+            throw new InvalidAiAnalysisStateException(
+                    "AI analysis has already been reviewed");
         }
-
-        analysis.reject();
-
-        return ticketAiAnalysisMapper.toResponse(analysis);
+        return analysis;
     }
 }

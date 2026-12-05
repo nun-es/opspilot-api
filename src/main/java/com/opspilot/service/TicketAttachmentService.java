@@ -3,7 +3,6 @@ package com.opspilot.service;
 import com.opspilot.dto.request.RequestUploadAttachmentRequest;
 import com.opspilot.dto.response.PresignedUploadResponse;
 import com.opspilot.dto.response.TicketAttachmentResponse;
-import com.opspilot.enums.AttachmentStatus;
 import com.opspilot.exception.InvalidAttachmentStateException;
 import com.opspilot.exception.TicketAttachmentNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
@@ -67,14 +66,13 @@ public class TicketAttachmentService {
                 s3StorageService.generateUploadUrl(ticketId, request.contentType());
 
         TicketAttachment savedAttachment = attachmentRepository.save(
-                TicketAttachment.builder()
-                        .ticket(ticket)
-                        .originalFilename(request.originalFilename().trim())
-                        .storageKey(presignedUpload.storageKey())
-                        .contentType(request.contentType())
-                        .sizeBytes(request.sizeBytes())
-                        .status(AttachmentStatus.PENDING_UPLOAD)
-                        .build()
+                new TicketAttachment(
+                        ticket,
+                        request.originalFilename().trim(),
+                        presignedUpload.storageKey(),
+                        request.contentType(),
+                        request.sizeBytes()
+                )
         );
 
         return new PresignedUploadResponse(
@@ -98,10 +96,7 @@ public class TicketAttachmentService {
         ticketAuthorizationPolicy.assertCanModify(
                 attachment.getTicket(), tenantId, userId, TicketOperation.UPDATE_DETAILS);
 
-        if (attachment.getStatus() != AttachmentStatus.PENDING_UPLOAD) {
-            throw new InvalidAttachmentStateException(
-                    "Attachment is not awaiting upload confirmation");
-        }
+        attachment.assertAwaitingUpload();
 
         HeadObjectResponse metadata = fetchMetadata(attachment.getStorageKey());
 
@@ -115,7 +110,7 @@ public class TicketAttachmentService {
                     "Uploaded file content type does not match");
         }
 
-        attachment.setStatus(AttachmentStatus.UPLOADED);
+        attachment.markUploaded();
     }
 
     @Transactional(readOnly = true)

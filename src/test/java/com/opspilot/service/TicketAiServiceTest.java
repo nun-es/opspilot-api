@@ -13,6 +13,7 @@ import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
+import com.opspilot.exception.InvalidAiAnalysisStateException;
 import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.mapper.TicketAiAnalysisMapper;
@@ -449,8 +450,8 @@ class TicketAiServiceTest {
         when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(analysis));
 
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        InvalidAiAnalysisStateException exception = assertThrows(
+                InvalidAiAnalysisStateException.class,
                 () -> service.acceptSuggestion(ticketId, tenantId, userId)
         );
 
@@ -470,8 +471,8 @@ class TicketAiServiceTest {
         when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(analysis));
 
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        InvalidAiAnalysisStateException exception = assertThrows(
+                InvalidAiAnalysisStateException.class,
                 () -> service.rejectSuggestion(ticketId, tenantId)
         );
 
@@ -490,8 +491,8 @@ class TicketAiServiceTest {
         when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
                 .thenReturn(Optional.of(analysis));
 
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        InvalidAiAnalysisStateException exception = assertThrows(
+                InvalidAiAnalysisStateException.class,
                 () -> service.acceptSuggestion(ticketId, tenantId, userId)
         );
 
@@ -501,6 +502,25 @@ class TicketAiServiceTest {
         );
         assertEquals(AiReviewStatus.REJECTED, analysis.getReviewStatus());
         verifyNoInteractions(ticketService);
+    }
+
+    @Test
+    void shouldNotRejectAnalysisThatWasAlreadyAccepted() {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketAiAnalysis analysis = completedAnalysis(tenantId, ticketId, null);
+        analysis.accept();
+        when(analysisRepository.findByTicketIdAndTenantId(ticketId, tenantId))
+                .thenReturn(Optional.of(analysis));
+
+        InvalidAiAnalysisStateException exception = assertThrows(
+                InvalidAiAnalysisStateException.class,
+                () -> service.rejectSuggestion(ticketId, tenantId)
+        );
+
+        assertEquals("AI analysis has already been reviewed", exception.getMessage());
+        assertEquals(AiReviewStatus.ACCEPTED, analysis.getReviewStatus());
+        verifyNoInteractions(mapper);
     }
 
     @Test

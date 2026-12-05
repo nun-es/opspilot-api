@@ -3,18 +3,17 @@ package com.opspilot.service;
 import com.opspilot.ai.OllamaEmbeddingProvider;
 import com.opspilot.repository.SimilarTicketProjection;
 import com.opspilot.repository.TicketSolutionEmbeddingRepository;
+import com.opspilot.util.EmbeddingVectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.StringJoiner;
 import java.util.UUID;
 
 @Service
 public class TicketSimilarityService {
 
-    private static final int EMBEDDING_DIMENSIONS = 768;
     private static final int MAX_RESULTS = 5;
 
     private final OllamaEmbeddingProvider embeddingProvider;
@@ -60,48 +59,16 @@ public class TicketSimilarityService {
                 %s
                 """.formatted(title, description);
 
-        List<Double> values = embeddingProvider.generateEmbedding(content);
-
-        String vector = toPgVector(values);
+        float[] vector = EmbeddingVectors.fromProviderValues(
+                embeddingProvider.generateEmbedding(content)
+        );
 
         return embeddingRepository.findSimilarTickets(
                 tenantId,
-                vector,
+                EmbeddingVectors.toPgVectorLiteral(vector),
                 embeddingProvider.modelName(),
                 minSimilarity,
                 MAX_RESULTS
         );
-    }
-
-    private String toPgVector(List<Double> values) {
-
-        if (values == null || values.size() != EMBEDDING_DIMENSIONS) {
-            throw new IllegalStateException(
-                    "Embedding must contain 768 dimensions"
-            );
-        }
-
-        StringJoiner joiner = new StringJoiner(",", "[", "]");
-
-        boolean nonZero = false;
-        for (Double value : values) {
-            if (value == null || !Double.isFinite(value)) {
-                throw new IllegalStateException(
-                        "Invalid embedding value"
-                );
-            }
-
-            float component = value.floatValue();
-            if (!Float.isFinite(component)) {
-                throw new IllegalStateException("Embedding value exceeds pgvector range");
-            }
-            nonZero |= component != 0.0f;
-            joiner.add(Float.toString(component));
-        }
-
-        if (!nonZero) {
-            throw new IllegalStateException("Cosine similarity requires a nonzero embedding");
-        }
-        return joiner.toString();
     }
 }

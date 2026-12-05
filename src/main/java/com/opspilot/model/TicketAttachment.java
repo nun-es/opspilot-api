@@ -1,19 +1,31 @@
 package com.opspilot.model;
 
 import com.opspilot.enums.AttachmentStatus;
-import jakarta.persistence.*;
-import lombok.*;
+import com.opspilot.exception.InvalidAttachmentStateException;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.OffsetDateTime;
+import java.util.Objects;
 import java.util.UUID;
 
+@Getter
 @Entity
 @Table(name = "ticket_attachments")
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TicketAttachment {
 
     @Id
@@ -43,12 +55,36 @@ public class TicketAttachment {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    @PrePersist
-    protected void onCreate() {
-        createdAt = OffsetDateTime.now();
+    /** Registers an attachment whose file has not been uploaded to storage yet. */
+    public TicketAttachment(
+            Ticket ticket,
+            String originalFilename,
+            String storageKey,
+            String contentType,
+            Long sizeBytes
+    ) {
+        this.ticket = Objects.requireNonNull(ticket);
+        this.originalFilename = Objects.requireNonNull(originalFilename);
+        this.storageKey = Objects.requireNonNull(storageKey);
+        this.contentType = Objects.requireNonNull(contentType);
+        this.sizeBytes = Objects.requireNonNull(sizeBytes);
+        this.status = AttachmentStatus.PENDING_UPLOAD;
+    }
 
-        if (status == null) {
-            status = AttachmentStatus. PENDING_UPLOAD;
+    public void assertAwaitingUpload() {
+        if (status != AttachmentStatus.PENDING_UPLOAD) {
+            throw new InvalidAttachmentStateException(
+                    "Attachment is not awaiting upload confirmation");
         }
+    }
+
+    public void markUploaded() {
+        assertAwaitingUpload();
+        this.status = AttachmentStatus.UPLOADED;
+    }
+
+    @PrePersist
+    void prePersist() {
+        createdAt = OffsetDateTime.now();
     }
 }

@@ -171,7 +171,7 @@ class TicketAttachmentServiceTest {
     @Test
     void shouldRejectConfirmationWhenAttachmentIsNotPending() {
         TicketAttachment attachment = pendingAttachment();
-        attachment.setStatus(AttachmentStatus.UPLOADED);
+        attachment.markUploaded();
         UUID attachmentId = UUID.randomUUID();
         stubAttachment(attachmentId, attachment);
 
@@ -262,14 +262,13 @@ class TicketAttachmentServiceTest {
     }
 
     private TicketAttachment pendingAttachment() {
-        return TicketAttachment.builder()
-                .ticket(mock(Ticket.class))
-                .originalFilename("screenshot.png")
-                .storageKey(STORAGE_KEY)
-                .contentType("image/png")
-                .sizeBytes(1024L)
-                .status(AttachmentStatus.PENDING_UPLOAD)
-                .build();
+        return new TicketAttachment(
+                mock(Ticket.class),
+                "screenshot.png",
+                STORAGE_KEY,
+                "image/png",
+                1024L
+        );
     }
 
     private HeadObjectResponse metadata(long length, String contentType) {

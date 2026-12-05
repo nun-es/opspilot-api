@@ -1,6 +1,7 @@
 package com.opspilot.mapper;
 
 import com.opspilot.enums.AttachmentStatus;
+import com.opspilot.model.Ticket;
 import com.opspilot.model.TicketAttachment;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
 
 class TicketAttachmentMapperTest {
 
@@ -57,13 +59,15 @@ class TicketAttachmentMapperTest {
             AttachmentStatus status,
             OffsetDateTime createdAt
     ) {
-        TicketAttachment attachment = TicketAttachment.builder()
-                .originalFilename(filename)
-                .storageKey("tickets/" + UUID.randomUUID() + "/attachments/" + UUID.randomUUID())
-                .contentType("application/pdf")
-                .sizeBytes(2048L)
-                .status(status)
-                .build();
+        TicketAttachment attachment = new TicketAttachment(
+                mock(Ticket.class),
+                filename,
+                "tickets/" + UUID.randomUUID() + "/attachments/" + UUID.randomUUID(),
+                "application/pdf",
+                2048L
+        );
+        // The mapper must handle every status, including ones no public method reaches.
+        ReflectionTestUtils.setField(attachment, "status", status);
         ReflectionTestUtils.setField(attachment, "id", id);
         ReflectionTestUtils.setField(attachment, "createdAt", createdAt);
         return attachment;

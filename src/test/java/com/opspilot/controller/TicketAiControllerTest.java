@@ -4,6 +4,7 @@ import com.opspilot.config.SecurityConfig;
 import com.opspilot.dto.response.TicketAiAnalysisResponse;
 import com.opspilot.enums.AiAnalysisStatus;
 import com.opspilot.enums.AiReviewStatus;
+import com.opspilot.exception.InvalidAiAnalysisStateException;
 import com.opspilot.exception.TicketAiAnalysisNotFoundException;
 import com.opspilot.service.TicketAiService;
 import org.junit.jupiter.api.Test;
@@ -108,6 +109,37 @@ class TicketAiControllerTest {
                 .andExpect(jsonPath("$.reviewStatus").value("REJECTED"));
 
         verify(ticketAiService).rejectSuggestion(ticketId, tenantId);
+    }
+
+    @Test
+    void acceptingAnAlreadyReviewedAnalysisReturnsConflict() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        when(ticketAiService.acceptSuggestion(ticketId, tenantId, userId))
+                .thenThrow(new InvalidAiAnalysisStateException(
+                        "AI analysis has already been reviewed"));
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/ai-analysis/accept", ticketId)
+                        .with(authenticatedJwt(tenantId, userId, "AGENT")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_AI_ANALYSIS_STATE"))
+                .andExpect(jsonPath("$.detail").value("AI analysis has already been reviewed"))
+                .andExpect(jsonPath("$.errorId").doesNotExist());
+    }
+
+    @Test
+    void rejectingAnAnalysisThatIsNotCompletedReturnsConflict() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        when(ticketAiService.rejectSuggestion(ticketId, tenantId))
+                .thenThrow(new InvalidAiAnalysisStateException("AI analysis is not completed"));
+
+        mockMvc.perform(post("/api/v1/tickets/{ticketId}/ai-analysis/reject", ticketId)
+                        .with(authenticatedJwt(tenantId, UUID.randomUUID(), "MANAGER")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_AI_ANALYSIS_STATE"))
+                .andExpect(jsonPath("$.detail").value("AI analysis is not completed"));
     }
 
     @Test

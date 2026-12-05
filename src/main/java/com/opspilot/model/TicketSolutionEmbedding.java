@@ -1,5 +1,6 @@
 package com.opspilot.model;
 
+import com.opspilot.util.EmbeddingVectors;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -23,8 +24,6 @@ import java.util.UUID;
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TicketSolutionEmbedding {
-
-    private static final int EMBEDDING_DIMENSIONS = 768;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -61,11 +60,11 @@ public class TicketSolutionEmbedding {
 
     @Getter(AccessLevel.NONE)
     @JdbcTypeCode(SqlTypes.VECTOR)
-    @Array(length = EMBEDDING_DIMENSIONS)
+    @Array(length = EmbeddingVectors.DIMENSIONS)
     @Column(
             name = "embedding",
             nullable = false,
-            columnDefinition = "vector(768)"
+            columnDefinition = "vector(" + EmbeddingVectors.DIMENSIONS + ")"
     )
     private float[] embedding;
 
@@ -103,26 +102,7 @@ public class TicketSolutionEmbedding {
             String embeddingModel,
             String contentHash
     ) {
-        Objects.requireNonNull(embedding);
-
-        if (embedding.length != EMBEDDING_DIMENSIONS) {
-            throw new IllegalArgumentException(
-                    "Embedding must contain 768 dimensions"
-            );
-        }
-
-        boolean nonZero = false;
-        for (float value : embedding) {
-            if (!Float.isFinite(value)) {
-                throw new IllegalArgumentException(
-                        "Embedding contains an invalid number"
-                );
-            }
-            nonZero |= value != 0.0f;
-        }
-        if (!nonZero) {
-            throw new IllegalArgumentException("Embedding must not be zero");
-        }
+        EmbeddingVectors.requireValid(embedding);
 
         this.embedding = embedding.clone();
         this.embeddingModel = Objects.requireNonNull(embeddingModel);
