@@ -6,9 +6,10 @@ import com.opspilot.dto.response.UserResponse;
 import com.opspilot.enums.RoleName;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.mapper.UserMapper;
-import com.opspilot.messaging.producer.UserInvitationProducer;
+import com.opspilot.model.User;
 import com.opspilot.model.Role;
 import com.opspilot.model.Tenant;
+import com.opspilot.repository.OutboxEventRepository;
 import com.opspilot.repository.RoleRepository;
 import com.opspilot.repository.TenantRepository;
 import com.opspilot.repository.UserRepository;
@@ -28,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
@@ -66,7 +68,7 @@ class UserControllerTest {
     @MockitoBean
     private UserRoleRepository userRoleRepository;
     @MockitoBean
-    private UserInvitationProducer invitationProducer;
+    private OutboxEventRepository outboxEventRepository;
     @MockitoBean
     private UserInvitationService invitationService;
     @MockitoBean
@@ -160,9 +162,15 @@ class UserControllerTest {
         UserResponse response = new UserResponse(
                 userId, request.name(), request.email(), UserStatus.INVITED, Instant.now(), Instant.now()
         );
-        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(mock(Tenant.class)));
+        Tenant tenant = mock(Tenant.class);
+        when(tenant.getId()).thenReturn(tenantId);
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
         when(roleRepository.findByName(RoleName.AGENT)).thenReturn(Optional.of(mock(Role.class)));
-        when(userRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(userRepository.save(any())).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", userId);
+            return saved;
+        });
         when(invitationService.createInvitation(any())).thenReturn("token");
         when(userMapper.toResponse(any())).thenReturn(response);
 
@@ -177,7 +185,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.status").value("INVITED"));
 
         verify(tenantRepository).findById(tenantId);
-        verify(invitationProducer).publish(any());
+        verify(outboxEventRepository).save(any());
     }
 
     @Test
@@ -190,7 +198,7 @@ class UserControllerTest {
                         .content(objectMapper.writeValueAsString(validRequest())))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(tenantRepository, userRepository, invitationService, invitationProducer);
+        verifyNoInteractions(tenantRepository, userRepository, invitationService, outboxEventRepository);
     }
 
     @Test
@@ -213,7 +221,7 @@ class UserControllerTest {
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest());
 
-        verifyNoInteractions(tenantRepository, userRepository, invitationService, invitationProducer);
+        verifyNoInteractions(tenantRepository, userRepository, invitationService, outboxEventRepository);
     }
 
     @Test

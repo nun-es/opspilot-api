@@ -1,7 +1,11 @@
 package com.opspilot.messaging.producer;
 
 import com.opspilot.messaging.config.OutboxDestination;
+import com.opspilot.messaging.event.TicketCorrelationRequestedEvent;
 import com.opspilot.messaging.event.TicketCreatedEvent;
+import com.opspilot.messaging.event.TicketResolvedEvent;
+import com.opspilot.messaging.event.UserInvitationEvent;
+import com.opspilot.model.OutboxEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -18,7 +22,10 @@ import java.time.Duration;
 import java.util.UUID;
 
 import static com.opspilot.messaging.config.RabbitConfig.OPSPILOT_EXCHANGE;
+import static com.opspilot.messaging.config.RabbitConfig.TICKET_CORRELATION_ROUTING_KEY;
 import static com.opspilot.messaging.config.RabbitConfig.TICKET_CREATED_ROUTING_KEY;
+import static com.opspilot.messaging.config.RabbitConfig.TICKET_RESOLVED_ROUTING_KEY;
+import static com.opspilot.messaging.config.RabbitConfig.USER_INVITED_ROUTING_KEY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,13 +34,13 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
-class TicketCreatedProducerTest {
+class RabbitOutboxEventPublisherTest {
 
     @Mock
     private RabbitTemplate rabbitTemplate;
 
     @InjectMocks
-    private TicketCreatedProducer producer;
+    private RabbitOutboxEventPublisher producer;
 
     @Test
     void shouldPublishPersistentTraceableEventAfterBrokerAck() {
@@ -42,13 +49,14 @@ class TicketCreatedProducerTest {
                 "publisherConfirmTimeout",
                 Duration.ofSeconds(1)
         );
-        UUID eventId = UUID.randomUUID();
         UUID ticketId = UUID.randomUUID();
         UUID tenantId = UUID.randomUUID();
-        TicketCreatedEvent event = new TicketCreatedEvent(ticketId, tenantId);
+        OutboxEvent outboxEvent = OutboxEvent.ticketCreated(
+                new TicketCreatedEvent(ticketId, tenantId), OutboxDestination.RABBITMQ);
+        UUID eventId = outboxEvent.getId();
         acknowledgePublish(true);
 
-        producer.publish(eventId, event);
+        producer.publish(outboxEvent);
 
         assertEquals(OutboxDestination.RABBITMQ, producer.destination());
 
@@ -79,23 +87,43 @@ class TicketCreatedProducerTest {
                 "publisherConfirmTimeout",
                 Duration.ofSeconds(1)
         );
-        UUID eventId = UUID.randomUUID();
-        UUID ticketId = UUID.randomUUID();
-        UUID tenantId = UUID.randomUUID();
+        OutboxEvent outboxEvent = OutboxEvent.ticketCreated(
+                new TicketCreatedEvent(UUID.randomUUID(), UUID.randomUUID()), OutboxDestination.RABBITMQ);
+        UUID eventId = outboxEvent.getId();
         acknowledgePublish(false);
 
         AmqpException exception = assertThrows(
                 AmqpException.class,
-                () -> producer.publish(
-                        eventId,
-                        new TicketCreatedEvent(ticketId, tenantId)
-                )
+                () -> producer.publish(outboxEvent)
         );
 
         assertEquals(
                 "Broker rejected outbox event " + eventId + ": broker nack",
                 exception.getMessage()
         );
+    }
+
+    @Test
+    void shouldRouteEveryEventTypeToItsQueueBinding() {
+        ReflectionTestUtils.setField(producer, "publisherConfirmTimeout", Duration.ofSeconds(1));
+        acknowledgePublish(true);
+        UUID tenantId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        TicketResolvedEvent resolved = new TicketResolvedEvent(tenantId, ticketId);
+        TicketCorrelationRequestedEvent correlation = new TicketCorrelationRequestedEvent(ticketId, tenantId);
+        UserInvitationEvent invitation = new UserInvitationEvent(
+                UUID.randomUUID(), "Ana", "ana@opspilot.com", "token");
+
+        producer.publish(OutboxEvent.ticketResolved(resolved));
+        producer.publish(OutboxEvent.ticketCorrelationRequested(correlation));
+        producer.publish(OutboxEvent.userInvited(tenantId, invitation));
+
+        verify(rabbitTemplate).convertAndSend(eq(OPSPILOT_EXCHANGE), eq(TICKET_RESOLVED_ROUTING_KEY),
+                eq(resolved), any(MessagePostProcessor.class), any(CorrelationData.class));
+        verify(rabbitTemplate).convertAndSend(eq(OPSPILOT_EXCHANGE), eq(TICKET_CORRELATION_ROUTING_KEY),
+                eq(correlation), any(MessagePostProcessor.class), any(CorrelationData.class));
+        verify(rabbitTemplate).convertAndSend(eq(OPSPILOT_EXCHANGE), eq(USER_INVITED_ROUTING_KEY),
+                eq(invitation), any(MessagePostProcessor.class), any(CorrelationData.class));
     }
 
     private void acknowledgePublish(boolean ack) {
@@ -109,7 +137,7 @@ class TicketCreatedProducerTest {
         }).when(rabbitTemplate).convertAndSend(
                 any(String.class),
                 any(String.class),
-                any(TicketCreatedEvent.class),
+                any(Object.class),
                 any(MessagePostProcessor.class),
                 any(CorrelationData.class)
         );

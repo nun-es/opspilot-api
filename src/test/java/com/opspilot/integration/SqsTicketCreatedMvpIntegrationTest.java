@@ -12,7 +12,6 @@ import com.opspilot.exception.AiProviderTransientException;
 import com.opspilot.messaging.config.OutboxDestination;
 import com.opspilot.messaging.event.TicketCreatedEvent;
 import com.opspilot.messaging.producer.OutboxPublisher;
-import com.opspilot.messaging.producer.TicketCorrelationProducer;
 import com.opspilot.messaging.sqs.consumer.SqsTicketCreatedConsumer;
 import com.opspilot.model.ManagedService;
 import com.opspilot.model.OutboxEvent;
@@ -34,6 +33,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
+import org.springframework.amqp.core.MessagePostProcessor;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -119,7 +121,8 @@ class SqsTicketCreatedMvpIntegrationTest extends PostgresIntegrationTest {
     private SqsClient sqsClient;
     @MockitoBean private AiProvider aiProvider;
     @MockitoBean private OllamaEmbeddingProvider embeddingProvider;
-    @MockitoBean private TicketCorrelationProducer correlationProducer;
+    // TicketCreated goes to SQS; the correlation request of the same ticket still goes to RabbitMQ.
+    @MockitoBean private RabbitTemplate rabbitTemplate;
 
     @Autowired private TicketService ticketService;
     @Autowired private OutboxPublisher outboxPublisher;
@@ -169,6 +172,12 @@ class SqsTicketCreatedMvpIntegrationTest extends PostgresIntegrationTest {
         when(embeddingProvider.generateEmbedding(anyString())).thenReturn(vector);
         when(aiProvider.analyzeTicket(anyString(), anyString(), anyString(), anyList(), anyList()))
                 .thenReturn(RESULT);
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(4);
+            correlation.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class),
+                any(MessagePostProcessor.class), any(CorrelationData.class));
     }
 
     /** Records whether the analysis was already committed when the message was deleted. */
@@ -309,8 +318,10 @@ class SqsTicketCreatedMvpIntegrationTest extends PostgresIntegrationTest {
     }
 
     private OutboxEvent pendingEvent(UUID ticketId) {
-        OutboxEvent event = outbox.findAll().stream().filter(row -> row.getAggregateId().equals(ticketId)).findFirst().orElseThrow();
-        assertEquals(OutboxEvent.TICKET_CREATED, event.getEventType());
+        OutboxEvent event = outbox.findAll().stream()
+                .filter(row -> row.getAggregateId().equals(ticketId))
+                .filter(row -> row.getEventType().equals(OutboxEvent.TICKET_CREATED))
+                .findFirst().orElseThrow();
         assertEquals(OutboxDestination.SQS, event.getDestination());
         assertNull(event.getPublishedAt());
         assertEquals(0, event.getAttempts());
