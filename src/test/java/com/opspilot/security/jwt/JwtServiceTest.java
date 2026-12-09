@@ -1,6 +1,7 @@
 package com.opspilot.security.jwt;
 
 import com.opspilot.config.JwtConfig;
+import com.opspilot.config.JwtProperties;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
@@ -17,7 +18,6 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -33,11 +33,15 @@ class JwtServiceTest {
 
     @BeforeEach
     void setUp() {
+        JwtProperties properties = new JwtProperties(
+                "test-only-jwt-secret-with-at-least-32-bytes",
+                "opspilot",
+                Duration.ofHours(1)
+        );
         JwtConfig config = new JwtConfig();
-        KeyPair keyPair = config.keyPair();
-        encoder = config.jwtEncoder(keyPair);
-        decoder = config.jwtDecoder(keyPair);
-        jwtService = new JwtService(encoder);
+        encoder = config.jwtEncoder(properties);
+        decoder = config.jwtDecoder(properties);
+        jwtService = new JwtService(encoder, properties);
     }
 
     @Test
@@ -100,6 +104,22 @@ class JwtServiceTest {
         String expired = encoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
 
         assertThrows(JwtException.class, () -> decoder.decode(expired));
+    }
+
+    @Test
+    void shouldRejectTokenFromAnotherIssuer() {
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("someone-else")
+                .subject(UUID.randomUUID().toString())
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(60))
+                .claim("tenantId", UUID.randomUUID().toString())
+                .claim("roles", List.of("ADMIN"))
+                .build();
+        String foreign = encoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
+
+        assertThrows(JwtException.class, () -> decoder.decode(foreign));
     }
 
     @Test

@@ -67,6 +67,13 @@ opspilot:
       bucket: ${OPSPILOT_AWS_S3_BUCKET:${AWS_S3_BUCKET:}}
 
 app:
+  security:
+    jwt:
+      # HS256 signing secret (at least 32 bytes). Keep it stable: changing it
+      # invalidates every token already issued.
+      secret: ${OPSPILOT_JWT_SECRET:}
+      issuer: ${OPSPILOT_JWT_ISSUER:opspilot}
+      ttl: ${OPSPILOT_JWT_TTL:1h}
   outbox:
     scheduling-enabled: ${OUTBOX_SCHEDULING_ENABLED:true}
     publish-interval-ms: ${OUTBOX_PUBLISH_INTERVAL_MS:1000}

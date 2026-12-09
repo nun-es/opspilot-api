@@ -1,6 +1,5 @@
 package com.opspilot.config;
 
-import com.opspilot.security.jwt.JwtUserAuthenticationConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -32,7 +31,6 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtUserAuthenticationConverter jwtUserAuthenticationConverter,
             AuthenticationEntryPoint apiAuthenticationEntryPoint,
             AccessDeniedHandler apiAccessDeniedHandler
     ) throws Exception {
@@ -100,13 +98,6 @@ public class SecurityConfig {
         provider.setPasswordEncoder(passwordEncoder);
 
         return new ProviderManager(provider);
-    }
-
-    @Bean
-    public JwtUserAuthenticationConverter jwtUserAuthenticationConverter(
-            UserDetailsService userDetailsService
-    ) {
-        return new JwtUserAuthenticationConverter(userDetailsService);
     }
 
     @Bean

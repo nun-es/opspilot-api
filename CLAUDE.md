@@ -49,5 +49,6 @@ Java 21, Spring Boot 4.1.1 (Web MVC, Data JPA, Security + OAuth2 Resource Server
 ## Cuidados
 
 - `.env` contém segredos locais e é ignorado pelo Git; exemplos só em `.env.example` (sem credenciais reais).
+- JWT: HS256 com segredo estável em `OPSPILOT_JWT_SECRET` (`JwtConfig`/`JwtProperties`). Controllers leem o principal como `Jwt` via `CurrentUser`; não há conversor que carregue o usuário do banco por requisição.
 - O SSE de incidentes (`/api/v1/incidents/stream`) faz fan-out em memória: não funciona entre múltiplas réplicas.
 - Mudanças em timeouts/lease do SQS têm invariantes validadas no startup (ver seção SQS do README).
