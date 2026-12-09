@@ -22,7 +22,7 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -67,6 +67,7 @@ public class IncidentCorrelationService {
     private final IncidentHistoryRepository historyRepository;
     private final OllamaEmbeddingProvider embeddingProvider;
     private final IncidentRealtimeService realtimeService;
+    private final TransactionTemplate transactionTemplate;
 
     @Value("${app.incidents.correlation.min-similarity:0.80}")
     private double minSimilarity;
@@ -104,9 +105,53 @@ public class IncidentCorrelationService {
     /**
      * Idempotently indexes an active ticket and applies the deterministic
      * grouping rules.
+     *
+     * <p>The embedding provider is called with no transaction open, so neither
+     * the ticket row lock nor the tenant lock is held while waiting for the
+     * model:
+     * <ol>
+     *     <li>a short read decides whether a new embedding is needed;</li>
+     *     <li>the embedding is generated outside any transaction;</li>
+     *     <li>a short transaction takes the locks, stores the embedding and
+     *     groups the tickets.</li>
+     * </ol>
      */
-    @Transactional
     public void process(UUID tenantId, UUID ticketId) {
+        CorrelationPlan plan = transactionTemplate.execute(status -> plan(tenantId, ticketId));
+
+        float[] generatedEmbedding = plan.needsEmbedding()
+                ? EmbeddingVectors.fromProviderValues(
+                        embeddingProvider.generateEmbedding(plan.content()))
+                : null;
+
+        transactionTemplate.executeWithoutResult(
+                status -> correlate(tenantId, ticketId, plan, generatedEmbedding));
+    }
+
+    private CorrelationPlan plan(UUID tenantId, UUID ticketId) {
+        Ticket ticket = ticketRepository.findByIdAndTenantId(ticketId, tenantId)
+                .orElseThrow(TicketNotFoundException::new);
+        if (!ACTIVE_STATUSES.contains(ticket.getStatus())) {
+            return CorrelationPlan.INACTIVE;
+        }
+
+        String content = embeddingContent(ticket);
+        String contentHash = Sha256.hex(content);
+        String model = embeddingProvider.modelName();
+        float[] storedEmbedding = embeddingRepository.findByTenantIdAndTicketId(tenantId, ticketId)
+                .filter(stored -> isUpToDate(stored, contentHash, model))
+                .map(TicketActiveEmbedding::getEmbedding)
+                .orElse(null);
+
+        return new CorrelationPlan(true, content, contentHash, model, storedEmbedding);
+    }
+
+    private void correlate(
+            UUID tenantId,
+            UUID ticketId,
+            CorrelationPlan plan,
+            float[] generatedEmbedding
+    ) {
         Ticket ticket = ticketRepository.findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)
                 .orElseThrow(TicketNotFoundException::new);
 
@@ -118,11 +163,19 @@ public class IncidentCorrelationService {
             forgetInactiveTicket(tenantId, ticketId);
             return;
         }
+        if (!plan.active()) {
+            // Reactivated after the plan was made. The change that reactivated
+            // it requested its own correlation, which will index it.
+            return;
+        }
 
-        String model = embeddingProvider.modelName();
-        float[] vector = findOrCreateEmbedding(ticket, tenantId, model);
+        float[] vector = generatedEmbedding != null ? generatedEmbedding : plan.storedEmbedding();
+        if (generatedEmbedding != null) {
+            storeEmbedding(ticket, tenantId, generatedEmbedding, plan);
+        }
+
         List<ActiveSimilarTicketProjection> related =
-                findRelatedActiveTickets(ticket, tenantId, vector, model);
+                findRelatedActiveTickets(ticket, tenantId, vector, plan.model());
 
         int groupSize = related.size() + 1;
         if (groupSize < minimumTickets) {
@@ -140,31 +193,26 @@ public class IncidentCorrelationService {
     }
 
     /**
-     * Reuses the stored embedding while the ticket content and the model are
-     * unchanged, so the embedding provider is only called when needed.
+     * Saves the vector under the hash of the content it was generated from. If
+     * the ticket changed meanwhile, the correlation requested by that change
+     * sees a different hash and regenerates it.
      */
-    private float[] findOrCreateEmbedding(Ticket ticket, UUID tenantId, String model) {
-        String content = embeddingContent(ticket);
-        String contentHash = Sha256.hex(content);
+    private void storeEmbedding(
+            Ticket ticket,
+            UUID tenantId,
+            float[] vector,
+            CorrelationPlan plan
+    ) {
         Optional<TicketActiveEmbedding> stored =
                 embeddingRepository.findByTenantIdAndTicketId(tenantId, ticket.getId());
-
-        if (stored.isPresent() && isUpToDate(stored.get(), contentHash, model)) {
-            return stored.get().getEmbedding();
-        }
-
-        float[] vector = EmbeddingVectors.fromProviderValues(
-                embeddingProvider.generateEmbedding(content)
-        );
         if (stored.isPresent()) {
             TicketActiveEmbedding outdated = stored.get();
-            outdated.update(vector, model, contentHash);
+            outdated.update(vector, plan.model(), plan.contentHash());
             embeddingRepository.save(outdated);
         } else {
             embeddingRepository.save(
-                    new TicketActiveEmbedding(ticket, vector, model, contentHash));
+                    new TicketActiveEmbedding(ticket, vector, plan.model(), plan.contentHash()));
         }
-        return vector;
     }
 
     private boolean isUpToDate(TicketActiveEmbedding embedding, String contentHash, String model) {
@@ -334,5 +382,24 @@ public class IncidentCorrelationService {
                 + "O score é similaridade vetorial, não uma probabilidade "
                 + "nem uma causa raiz comprovada.")
                 .formatted(ticketCount, serviceName, minSimilarity, windowHours);
+    }
+
+    /**
+     * Outcome of the read phase. {@code storedEmbedding} is set when the
+     * stored vector still matches the content and the model.
+     */
+    private record CorrelationPlan(
+            boolean active,
+            String content,
+            String contentHash,
+            String model,
+            float[] storedEmbedding
+    ) {
+
+        static final CorrelationPlan INACTIVE = new CorrelationPlan(false, null, null, null, null);
+
+        boolean needsEmbedding() {
+            return active && storedEmbedding == null;
+        }
     }
 }

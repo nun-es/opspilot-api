@@ -21,6 +21,7 @@ import com.opspilot.repository.IncidentRepository;
 import com.opspilot.repository.IncidentTicketRepository;
 import com.opspilot.repository.TicketActiveEmbeddingRepository;
 import com.opspilot.repository.TicketRepository;
+import com.opspilot.support.RecordingTransactionManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -71,6 +73,7 @@ class IncidentCorrelationServiceTest {
     @Mock
     private IncidentRealtimeService realtimeService;
 
+    private final RecordingTransactionManager transactions = new RecordingTransactionManager();
     private IncidentCorrelationService service;
     private Tenant tenant;
     private ManagedService managedService;
@@ -86,7 +89,8 @@ class IncidentCorrelationServiceTest {
                 incidentTicketRepository,
                 historyRepository,
                 embeddingProvider,
-                realtimeService
+                realtimeService,
+                transactions.template()
         );
         ReflectionTestUtils.setField(service, "minSimilarity", 0.80d);
         ReflectionTestUtils.setField(service, "minimumTickets", 3);
@@ -106,7 +110,9 @@ class IncidentCorrelationServiceTest {
         );
         source = tickets.get(0);
 
-        when(ticketRepository.findForEmbeddingByIdAndTenant_Id(source.getId(), tenant.getId()))
+        lenient().when(ticketRepository.findByIdAndTenantId(source.getId(), tenant.getId()))
+                .thenReturn(Optional.of(source));
+        lenient().when(ticketRepository.findForEmbeddingByIdAndTenant_Id(source.getId(), tenant.getId()))
                 .thenReturn(Optional.of(source));
         lenient().when(embeddingRepository.findByTenantIdAndTicketId(tenant.getId(), source.getId()))
                 .thenReturn(Optional.empty());
@@ -315,7 +321,7 @@ class IncidentCorrelationServiceTest {
 
     @Test
     void shouldReportMissingTicketAsTicketNotFound() {
-        when(ticketRepository.findForEmbeddingByIdAndTenant_Id(source.getId(), tenant.getId()))
+        when(ticketRepository.findByIdAndTenantId(source.getId(), tenant.getId()))
                 .thenReturn(Optional.empty());
 
         assertThrows(
@@ -327,4 +333,34 @@ class IncidentCorrelationServiceTest {
         verify(embeddingProvider, never()).generateEmbedding(anyString());
     }
 
+    @Test
+    void generatesEmbeddingWithoutTransactionAndBeforeTakingLocks() {
+        whenSimilarTicketsAre(match(tickets.get(1), 0.91));
+        when(embeddingProvider.generateEmbedding(anyString())).thenAnswer(invocation -> {
+            assertFalse(transactions.inTransaction(), "Ollama must be called outside a transaction");
+            return vector();
+        });
+
+        service.process(tenant.getId(), source.getId());
+
+        InOrder order = inOrder(embeddingProvider, ticketRepository, incidentRepository);
+        order.verify(embeddingProvider).generateEmbedding(anyString());
+        order.verify(ticketRepository).findForEmbeddingByIdAndTenant_Id(source.getId(), tenant.getId());
+        order.verify(incidentRepository).lockTenant(tenant.getId());
+        verify(embeddingRepository).save(any(TicketActiveEmbedding.class));
+    }
+
+    @Test
+    void ticketClosedWhileEmbeddingIsGeneratedIsForgottenInsteadOfIndexed() {
+        when(embeddingProvider.generateEmbedding(anyString())).thenAnswer(invocation -> {
+            source.cancel();
+            return vector();
+        });
+
+        service.process(tenant.getId(), source.getId());
+
+        verify(embeddingRepository, never()).save(any());
+        verify(embeddingRepository, never()).findSimilarActive(
+                any(), any(), anyString(), anyString(), any(), anyDouble(), anyInt());
+    }
 }

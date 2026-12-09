@@ -8,10 +8,12 @@ import com.opspilot.model.Ticket;
 import com.opspilot.model.TicketSolutionEmbedding;
 import com.opspilot.repository.TicketRepository;
 import com.opspilot.repository.TicketSolutionEmbeddingRepository;
+import com.opspilot.support.RecordingTransactionManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -30,16 +32,18 @@ class TicketSolutionEmbeddingServiceTest {
     @Mock OllamaEmbeddingProvider provider;
     @Mock Ticket ticket;
     @Mock Tenant tenant;
+    private final RecordingTransactionManager transactions = new RecordingTransactionManager();
     private TicketSolutionEmbeddingService service;
     private final UUID tenantId = UUID.randomUUID();
     private final UUID ticketId = UUID.randomUUID();
 
     @BeforeEach void setUp() {
-        service = new TicketSolutionEmbeddingService(tickets, embeddings, provider);
+        service = new TicketSolutionEmbeddingService(tickets, embeddings, provider, transactions.template());
     }
 
     private void resolvedTicket() {
-        when(tickets.findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)).thenReturn(Optional.of(ticket));
+        when(tickets.findByIdAndTenantId(ticketId, tenantId)).thenReturn(Optional.of(ticket));
+        lenient().when(tickets.findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)).thenReturn(Optional.of(ticket));
         when(ticket.getStatus()).thenReturn(TicketStatus.RESOLVED);
         when(ticket.getResolutionDescription()).thenReturn("Restarted worker");
         when(ticket.getTitle()).thenReturn("Payment failure");
@@ -116,7 +120,7 @@ class TicketSolutionEmbeddingServiceTest {
     }
 
     @Test void unresolvedTicketIsNotIndexed() {
-        when(tickets.findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)).thenReturn(Optional.of(ticket));
+        when(tickets.findByIdAndTenantId(ticketId, tenantId)).thenReturn(Optional.of(ticket));
         when(ticket.getStatus()).thenReturn(TicketStatus.OPEN);
         service.indexTicket(tenantId, ticketId);
         verifyNoInteractions(provider);
@@ -124,7 +128,7 @@ class TicketSolutionEmbeddingServiceTest {
     }
 
     @Test void missingTicketIsReportedAsTicketNotFound() {
-        when(tickets.findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)).thenReturn(Optional.empty());
+        when(tickets.findByIdAndTenantId(ticketId, tenantId)).thenReturn(Optional.empty());
 
         assertThrows(TicketNotFoundException.class, () -> service.indexTicket(tenantId, ticketId));
 
@@ -132,4 +136,33 @@ class TicketSolutionEmbeddingServiceTest {
         verify(embeddings, never()).save(any());
     }
 
+    @Test void generatesEmbeddingWithoutTransactionAndLocksTicketOnlyToStore() {
+        resolvedTicket();
+        when(ticket.getId()).thenReturn(ticketId);
+        when(ticket.getTenant()).thenReturn(tenant);
+        when(tenant.getId()).thenReturn(tenantId);
+        when(provider.generateEmbedding(anyString())).thenAnswer(invocation -> {
+            assertFalse(transactions.inTransaction(), "Ollama must be called outside a transaction");
+            return vector();
+        });
+
+        service.indexTicket(tenantId, ticketId);
+
+        InOrder order = inOrder(provider, tickets, embeddings);
+        order.verify(provider).generateEmbedding(anyString());
+        order.verify(tickets).findForEmbeddingByIdAndTenant_Id(ticketId, tenantId);
+        order.verify(embeddings).save(any(TicketSolutionEmbedding.class));
+    }
+
+    @Test void ticketReopenedWhileEmbeddingIsGeneratedIsNotIndexed() {
+        resolvedTicket();
+        when(provider.generateEmbedding(anyString())).thenAnswer(invocation -> {
+            when(ticket.getStatus()).thenReturn(TicketStatus.IN_PROGRESS);
+            return vector();
+        });
+
+        service.indexTicket(tenantId, ticketId);
+
+        verify(embeddings, never()).save(any());
+    }
 }
