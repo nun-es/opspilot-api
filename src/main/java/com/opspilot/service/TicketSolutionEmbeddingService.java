@@ -2,6 +2,7 @@ package com.opspilot.service;
 
 import com.opspilot.ai.OllamaEmbeddingProvider;
 import com.opspilot.enums.TicketStatus;
+import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.model.Ticket;
 import com.opspilot.model.TicketSolutionEmbedding;
 import com.opspilot.repository.TicketRepository;
@@ -28,9 +29,7 @@ public class TicketSolutionEmbeddingService {
 
         Ticket ticket = ticketRepository
                 .findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Ticket not found")
-                );
+                .orElseThrow(TicketNotFoundException::new);
 
         if (!isIndexable(ticket)) {
             embeddingRepository

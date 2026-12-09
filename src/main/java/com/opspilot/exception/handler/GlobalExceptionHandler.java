@@ -4,6 +4,7 @@ import com.opspilot.exception.EmailAlreadyInUseException;
 import com.opspilot.exception.IncidentNotFoundException;
 import com.opspilot.exception.InvalidAiAnalysisStateException;
 import com.opspilot.exception.InvalidAttachmentStateException;
+import com.opspilot.exception.InvalidDashboardFilterException;
 import com.opspilot.exception.InvalidIncidentQueryException;
 import com.opspilot.exception.InvalidIncidentStateException;
 import com.opspilot.exception.InvalidInvitationException;
@@ -76,6 +77,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidInvitationException.class)
     public ProblemDetail handleInvalidInvitation(InvalidInvitationException exception) {
         return badRequest("Invalid invitation", exception, "INVALID_INVITATION");
+    }
+
+    @ExceptionHandler(InvalidDashboardFilterException.class)
+    public ProblemDetail handleInvalidDashboardFilter(InvalidDashboardFilterException exception) {
+        return badRequest("Invalid dashboard filter", exception, "INVALID_DASHBOARD_FILTER");
     }
 
     @ExceptionHandler(TenantMismatchException.class)

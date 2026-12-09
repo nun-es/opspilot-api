@@ -3,6 +3,7 @@ package com.opspilot.service;
 import com.opspilot.ai.OllamaEmbeddingProvider;
 import com.opspilot.enums.TicketStatus;
 import com.opspilot.model.Tenant;
+import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.model.Ticket;
 import com.opspilot.model.TicketSolutionEmbedding;
 import com.opspilot.repository.TicketRepository;
@@ -121,4 +122,14 @@ class TicketSolutionEmbeddingServiceTest {
         verifyNoInteractions(provider);
         verify(embeddings, never()).save(any());
     }
+
+    @Test void missingTicketIsReportedAsTicketNotFound() {
+        when(tickets.findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)).thenReturn(Optional.empty());
+
+        assertThrows(TicketNotFoundException.class, () -> service.indexTicket(tenantId, ticketId));
+
+        verifyNoInteractions(provider);
+        verify(embeddings, never()).save(any());
+    }
+
 }
