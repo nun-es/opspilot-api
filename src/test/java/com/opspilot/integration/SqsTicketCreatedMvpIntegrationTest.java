@@ -32,6 +32,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.invocation.InvocationOnMock;
+import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -67,6 +69,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
@@ -97,6 +100,15 @@ import static org.mockito.Mockito.*;
 class SqsTicketCreatedMvpIntegrationTest extends PostgresIntegrationTest {
 
     private static final BlockingQueue<Message> DELIVERIES = new LinkedBlockingQueue<>();
+    private static final SendMessageResponse SENT =
+            SendMessageResponse.builder().messageId("sqs-mvp-message").build();
+
+    // The Consumer thread calls receiveMessage on this mock continuously. Mockito stubbing is not
+    // thread-safe (the "last invocation" it stubs is shared per mock), so the mock is stubbed only
+    // once, before the Consumer starts. Each test swaps the behavior through these references.
+    private static volatile Answer<SendMessageResponse> sendMessageAnswer = invocation -> SENT;
+    private static volatile Answer<DeleteMessageResponse> deleteMessageAnswer =
+            invocation -> DeleteMessageResponse.builder().build();
     private static final TicketAiResult RESULT = new TicketAiResult(
             TicketPriority.HIGH, TicketType.INCIDENT, null,
             List.of("Inspect payment service logs"), "Payment service unavailable", "Repeated payment failures"
@@ -137,6 +149,10 @@ class SqsTicketCreatedMvpIntegrationTest extends PostgresIntegrationTest {
             return ReceiveMessageResponse.builder()
                     .messages(delivery == null ? List.of() : List.of(delivery)).build();
         });
+        when(client.sendMessage(any(SendMessageRequest.class)))
+                .thenAnswer(invocation -> sendMessageAnswer.answer(invocation));
+        when(client.deleteMessage(any(DeleteMessageRequest.class)))
+                .thenAnswer(invocation -> deleteMessageAnswer.answer(invocation));
         return client;
     }
 
@@ -145,39 +161,41 @@ class SqsTicketCreatedMvpIntegrationTest extends PostgresIntegrationTest {
         assertTrue(consumer.isRunning());
         DELIVERIES.clear();
         clearInvocations(sqsClient);
-        when(sqsClient.sendMessage(any(SendMessageRequest.class)))
-                .thenReturn(SendMessageResponse.builder().messageId("sqs-mvp-message").build());
+        sendMessageAnswer = invocation -> SENT;
+        deleteMessageAnswer = this::recordDeletion;
         when(embeddingProvider.modelName()).thenReturn("nomic-embed-text");
         List<Double> vector = new ArrayList<>(java.util.Collections.nCopies(768, 0.0));
         vector.set(0, 1.0);
         when(embeddingProvider.generateEmbedding(anyString())).thenReturn(vector);
         when(aiProvider.analyzeTicket(anyString(), anyString(), anyString(), anyList(), anyList()))
                 .thenReturn(RESULT);
-        when(sqsClient.deleteMessage(any(DeleteMessageRequest.class))).thenAnswer(invocation -> {
-            DeleteMessageRequest request = invocation.getArgument(0);
-            TicketCreatedEvent event = deliveredEvents.get(request.receiptHandle());
-            boolean transactionActive = TransactionSynchronizationManager.isActualTransactionActive();
-            AnalysisSnapshot committed = null;
-            // A fresh JDBC connection cannot see a result that only exists in an uncommitted
-            // transaction on the worker connection. This checks commit, not merely saveAndFlush.
-            try (var connection = dataSource.getConnection();
-                 var query = connection.prepareStatement("""
-                         SELECT id, status, summary, processing_token, processing_lease_until
-                         FROM ticket_ai_analyses WHERE tenant_id = ? AND ticket_id = ?
-                         """)) {
-                query.setObject(1, event.tenantId());
-                query.setObject(2, event.ticketId());
-                try (var row = query.executeQuery()) {
-                    if (row.next()) {
-                        committed = new AnalysisSnapshot(row.getObject("id", UUID.class), row.getString("status"),
-                                row.getString("summary"), row.getObject("processing_token") == null
-                                && row.getObject("processing_lease_until") == null);
-                    }
+    }
+
+    /** Records whether the analysis was already committed when the message was deleted. */
+    private DeleteMessageResponse recordDeletion(InvocationOnMock invocation) throws Exception {
+        DeleteMessageRequest request = invocation.getArgument(0);
+        TicketCreatedEvent event = deliveredEvents.get(request.receiptHandle());
+        boolean transactionActive = TransactionSynchronizationManager.isActualTransactionActive();
+        AnalysisSnapshot committed = null;
+        // A fresh JDBC connection cannot see a result that only exists in an uncommitted
+        // transaction on the worker connection. This checks commit, not merely saveAndFlush.
+        try (var connection = dataSource.getConnection();
+             var query = connection.prepareStatement("""
+                     SELECT id, status, summary, processing_token, processing_lease_until
+                     FROM ticket_ai_analyses WHERE tenant_id = ? AND ticket_id = ?
+                     """)) {
+            query.setObject(1, event.tenantId());
+            query.setObject(2, event.ticketId());
+            try (var row = query.executeQuery()) {
+                if (row.next()) {
+                    committed = new AnalysisSnapshot(row.getObject("id", UUID.class), row.getString("status"),
+                            row.getString("summary"), row.getObject("processing_token") == null
+                            && row.getObject("processing_lease_until") == null);
                 }
             }
-            deletions.add(new Deletion(request, transactionActive, committed));
-            return DeleteMessageResponse.builder().build();
-        });
+        }
+        deletions.add(new Deletion(request, transactionActive, committed));
+        return DeleteMessageResponse.builder().build();
     }
 
     @AfterEach
@@ -243,9 +261,13 @@ class SqsTicketCreatedMvpIntegrationTest extends PostgresIntegrationTest {
     void keepsOutboxPendingWhenSendFailsAndPublishesTheSameEventOnRetry() {
         UUID ticketId = createTicket();
         OutboxEvent event = pendingEvent(ticketId);
-        when(sqsClient.sendMessage(any(SendMessageRequest.class)))
-                .thenThrow(SqsException.builder().statusCode(503).message("Simulated SQS outage").build())
-                .thenReturn(SendMessageResponse.builder().messageId("sqs-retry-message").build());
+        AtomicInteger sendAttempts = new AtomicInteger();
+        sendMessageAnswer = invocation -> {
+            if (sendAttempts.getAndIncrement() == 0) {
+                throw SqsException.builder().statusCode(503).message("Simulated SQS outage").build();
+            }
+            return SendMessageResponse.builder().messageId("sqs-retry-message").build();
+        };
 
         outboxPublisher.publishPendingEvents();
         OutboxEvent failed = outbox.findById(event.getId()).orElseThrow();
