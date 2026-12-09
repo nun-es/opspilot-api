@@ -8,6 +8,9 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:root}
 
   jpa:
+    # Requests must not keep a database connection while waiting for slow work
+    # (e.g. AI calls). Data is loaded inside service transactions.
+    open-in-view: false
     hibernate:
       ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
 
