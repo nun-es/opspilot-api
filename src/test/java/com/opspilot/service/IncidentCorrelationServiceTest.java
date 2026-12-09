@@ -6,6 +6,7 @@ import com.opspilot.enums.TicketPriority;
 import com.opspilot.enums.TicketType;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.exception.AiProviderTransientException;
+import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.model.Incident;
 import com.opspilot.model.IncidentHistory;
 import com.opspilot.model.IncidentTicket;
@@ -311,4 +312,19 @@ class IncidentCorrelationServiceTest {
             }
         };
     }
+
+    @Test
+    void shouldReportMissingTicketAsTicketNotFound() {
+        when(ticketRepository.findForEmbeddingByIdAndTenant_Id(source.getId(), tenant.getId()))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                TicketNotFoundException.class,
+                () -> service.process(tenant.getId(), source.getId())
+        );
+
+        verify(incidentRepository, never()).lockTenant(any());
+        verify(embeddingProvider, never()).generateEmbedding(anyString());
+    }
+
 }

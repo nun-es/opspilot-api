@@ -18,13 +18,21 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class OllamaIncidentContainmentProvider {
+
+    private static final int MAX_RESPONSE_LENGTH = 12_000;
+
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String model;
 
-    public OllamaIncidentContainmentProvider(@Qualifier("ollamaRestClient") RestClient restClient,
-                                             ObjectMapper objectMapper, @Value("${app.ai.ollama.model}") String model) {
-        this.restClient = restClient; this.objectMapper = objectMapper; this.model = model;
+    public OllamaIncidentContainmentProvider(
+            @Qualifier("ollamaRestClient") RestClient restClient,
+            ObjectMapper objectMapper,
+            @Value("${app.ai.ollama.model}") String model
+    ) {
+        this.restClient = restClient;
+        this.objectMapper = objectMapper;
+        this.model = model;
     }
 
     public IncidentContainmentAiResult generate(String factualContext) {
@@ -50,22 +58,31 @@ public class OllamaIncidentContainmentProvider {
                 %s
                 </data>
                 """.formatted(factualContext);
+
         OllamaResponse response;
         try {
-            response = restClient.post().uri("/api/generate")
-                    .body(new OllamaRequest(model, prompt, "json", false)).retrieve().body(OllamaResponse.class);
+            response = restClient.post()
+                    .uri("/api/generate")
+                    .body(new OllamaRequest(model, prompt, "json", false))
+                    .retrieve()
+                    .body(OllamaResponse.class);
         } catch (ResourceAccessException exception) {
             throw new AiProviderTransientException("Could not reach Ollama", exception);
         } catch (RestClientResponseException exception) {
             HttpStatusCode status = exception.getStatusCode();
-            if (status.is5xxServerError() || status.value() == 408 || status.value() == 429)
+            if (status.is5xxServerError() || status.value() == 408 || status.value() == 429) {
                 throw new AiProviderTransientException("Ollama temporarily unavailable", exception);
+            }
             throw new AiProviderPermanentException("Ollama rejected incident analysis", exception);
         } catch (RestClientException exception) {
             throw new AiProviderPermanentException("Invalid Ollama response", exception);
         }
-        if (response == null || response.response() == null || response.response().length() > 12000)
+        if (response == null
+                || response.response() == null
+                || response.response().length() > MAX_RESPONSE_LENGTH) {
             throw new AiProviderPermanentException("Empty or oversized incident analysis");
+        }
+
         try {
             return objectMapper.readValue(response.response(), IncidentContainmentAiResult.class);
         } catch (JacksonException exception) {

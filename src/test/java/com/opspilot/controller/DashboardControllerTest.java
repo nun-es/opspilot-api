@@ -6,6 +6,7 @@ import com.opspilot.dto.response.DashboardSlaResponse;
 import com.opspilot.dto.response.DashboardTeamsResponse;
 import com.opspilot.dto.response.DashboardTrendsResponse;
 import com.opspilot.enums.TicketPriority;
+import com.opspilot.exception.InvalidDashboardFilterException;
 import com.opspilot.exception.TeamNotFoundException;
 import com.opspilot.service.DashboardService;
 import org.junit.jupiter.api.Test;
@@ -190,7 +191,7 @@ class DashboardControllerTest {
         LocalDate from = LocalDate.of(2026, 10, 20);
         LocalDate to = LocalDate.of(2026, 10, 1);
         when(dashboardService.trends(tenantId, from, to, null, null))
-                .thenThrow(new IllegalArgumentException("Invalid date range: use from <= to and up to 366 days"));
+                .thenThrow(new InvalidDashboardFilterException("Invalid date range: use from <= to and up to 366 days"));
 
         mockMvc.perform(get("/api/v1/dashboard/trends")
                         .with(authenticatedJwt(tenantId, "MANAGER"))
@@ -199,6 +200,18 @@ class DashboardControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid dashboard filter"))
                 .andExpect(jsonPath("$.code").value("INVALID_DASHBOARD_FILTER"));
+    }
+
+    @Test
+    void shouldNotReportUnrelatedIllegalArgumentAsInvalidFilter() throws Exception {
+        UUID tenantId = UUID.randomUUID();
+        when(dashboardService.trends(tenantId, null, null, null, null))
+                .thenThrow(new IllegalArgumentException("unexpected programming error"));
+
+        mockMvc.perform(get("/api/v1/dashboard/trends")
+                        .with(authenticatedJwt(tenantId, "MANAGER")))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
     }
 
     @Test

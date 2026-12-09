@@ -5,6 +5,7 @@ import com.opspilot.dto.response.DashboardSlaResponse;
 import com.opspilot.dto.response.DashboardTeamsResponse;
 import com.opspilot.dto.response.DashboardTrendsResponse;
 import com.opspilot.enums.TicketPriority;
+import com.opspilot.exception.InvalidDashboardFilterException;
 import com.opspilot.exception.TeamNotFoundException;
 import com.opspilot.repository.DashboardQueryRepository;
 import com.opspilot.repository.TeamRepository;
@@ -98,7 +99,7 @@ public class DashboardService {
         LocalDate finalTo = to == null ? LocalDate.now(ZoneOffset.UTC) : to;
         LocalDate finalFrom = from == null ? finalTo.minusDays(29) : from;
         if (finalFrom.isAfter(finalTo) || ChronoUnit.DAYS.between(finalFrom, finalTo) >= 366) {
-            throw new IllegalArgumentException("Invalid date range: use from <= to and up to 366 days");
+            throw new InvalidDashboardFilterException("Invalid date range: use from <= to and up to 366 days");
         }
         if (teamId != null) {
             teamRepository.findByIdAndTenantId(teamId, tenantId)

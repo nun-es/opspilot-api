@@ -4,6 +4,7 @@ import com.opspilot.ai.OllamaEmbeddingProvider;
 import com.opspilot.enums.IncidentAssociationSource;
 import com.opspilot.enums.IncidentStatus;
 import com.opspilot.enums.TicketStatus;
+import com.opspilot.exception.TicketNotFoundException;
 import com.opspilot.model.Incident;
 import com.opspilot.model.IncidentHistory;
 import com.opspilot.model.IncidentTicket;
@@ -107,7 +108,7 @@ public class IncidentCorrelationService {
     @Transactional
     public void process(UUID tenantId, UUID ticketId) {
         Ticket ticket = ticketRepository.findForEmbeddingByIdAndTenant_Id(ticketId, tenantId)
-                .orElseThrow(() -> new IllegalArgumentException("Ticket not found"));
+                .orElseThrow(TicketNotFoundException::new);
 
         // Serializes correlation decisions inside one tenant.
         // Different tenants remain fully parallel.
