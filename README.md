@@ -190,9 +190,13 @@ O Docker Compose lê o `.env` automaticamente. Os valores versionados em `.env.e
 | `RAG_MIN_SIMILARITY` | Similaridade mínima entre `0` e `1` | `0.75` |
 | `BACKUP_RETENTION_DAYS` | Dias de retenção dos dumps gerados pelo serviço de backup | `14` |
 | `OPSPILOT_AWS_S3_ENABLED` | Habilita os anexos de tickets (upload por URL pré-assinada no S3). Com `false`, os endpoints `/api/v1/tickets/{ticketId}/attachments` não existem e `GET /api/v1/features` informa `ticketAttachmentsEnabled: false` | `false` |
+| `OPSPILOT_JWT_SECRET` | Segredo de assinatura dos tokens JWT (HS256, mínimo de 32 caracteres) | `change-me-local-only-jwt-secret-0123456789` |
+| `OPSPILOT_JWT_TTL` | Validade dos tokens de acesso | `1h` |
 | `OPSPILOT_AWS_S3_BUCKET` | Bucket S3 dos anexos; obrigatório quando `OPSPILOT_AWS_S3_ENABLED=true` | vazio |
 
 O `.env` está ignorado pelo Git. Não armazene tokens, senhas reais ou outros segredos no `.env.example`.
+
+Os tokens JWT são assinados com HS256 usando `OPSPILOT_JWT_SECRET`. Como o segredo vem da configuração, os tokens continuam válidos após reinicializações e entre réplicas. A API não inicia se o segredo estiver ausente ou tiver menos de 32 bytes. Em produção, use um valor aleatório (por exemplo, `openssl rand -base64 48`); trocá-lo invalida todos os tokens já emitidos. Na validação são verificados assinatura, expiração e o claim `iss` (`OPSPILOT_JWT_ISSUER`, padrão `opspilot`).
 
 ## Executando com Docker Compose
 

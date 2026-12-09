@@ -1,5 +1,6 @@
 package com.opspilot.security.jwt;
 
+import com.opspilot.config.JwtProperties;
 import com.opspilot.model.User;
 import com.opspilot.security.AuthenticationUser;
 import org.springframework.security.core.Authentication;
@@ -17,9 +18,11 @@ import java.util.Objects;
 public class JwtService {
 
     private final JwtEncoder jwtEncoder;
+    private final JwtProperties properties;
 
-    public JwtService(JwtEncoder jwtEncoder) {
+    public JwtService(JwtEncoder jwtEncoder, JwtProperties properties) {
         this.jwtEncoder = jwtEncoder;
+        this.properties = properties;
     }
 
     public String generateToken(Authentication authentication) {
@@ -30,7 +33,7 @@ public class JwtService {
         if (principal == null) {
             throw new IllegalStateException("Authenticated principal not found");
         }
-        
+
         User user = principal.getUser();
 
         List<String> roles = authentication
@@ -43,9 +46,9 @@ public class JwtService {
                 .toList();
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("opspilot")
+                .issuer(properties.issuer())
                 .issuedAt(now)
-                .expiresAt(now.plusSeconds(3600))
+                .expiresAt(now.plus(properties.ttl()))
                 .subject(user.getId().toString())
                 .claim(
                         "tenantId",
@@ -55,6 +58,5 @@ public class JwtService {
                 .build();
 
         return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
-
     }
 }
