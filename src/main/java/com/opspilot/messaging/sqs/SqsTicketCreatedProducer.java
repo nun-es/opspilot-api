@@ -4,7 +4,7 @@ import com.opspilot.messaging.config.OutboxDestination;
 import com.opspilot.messaging.config.SqsProperties;
 import com.opspilot.messaging.config.SqsTimeouts;
 import com.opspilot.messaging.event.TicketCreatedEvent;
-import com.opspilot.messaging.producer.TicketCreatedPublisher;
+import com.opspilot.messaging.producer.OutboxEventPublisher;
 import com.opspilot.model.OutboxEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -32,7 +32,7 @@ import static com.opspilot.messaging.sqs.SqsPublicationException.FailureType.*;
         name = "enabled",
         havingValue = "true"
 )
-public class SqsTicketCreatedProducer implements TicketCreatedPublisher {
+public class SqsTicketCreatedProducer implements OutboxEventPublisher {
 
     private static final String STRING_DATA_TYPE = "String";
     private static final Set<String> AUTHENTICATION_ERROR_CODES = Set.of(
@@ -71,7 +71,12 @@ public class SqsTicketCreatedProducer implements TicketCreatedPublisher {
         return OutboxDestination.SQS;
     }
 
+    /** Only {@code TicketCreated} is routed to SQS; other types fail and stay pending. */
     @Override
+    public void publish(OutboxEvent event) {
+        publish(event.getId(), event.toTicketCreatedEvent());
+    }
+
     public void publish(UUID outboxEventId, TicketCreatedEvent event) {
         SendMessageRequest request = request(outboxEventId, event);
 

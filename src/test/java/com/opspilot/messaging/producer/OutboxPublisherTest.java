@@ -21,15 +21,15 @@ import static org.mockito.Mockito.*;
 class OutboxPublisherTest {
 
     private OutboxEventRepository repository;
-    private TicketCreatedPublisher rabbitPublisher;
-    private TicketCreatedPublisher sqsPublisher;
+    private OutboxEventPublisher rabbitPublisher;
+    private OutboxEventPublisher sqsPublisher;
     private OutboxPublisher publisher;
 
     @BeforeEach
     void setUp() {
         repository = mock(OutboxEventRepository.class);
-        rabbitPublisher = mock(TicketCreatedPublisher.class);
-        sqsPublisher = mock(TicketCreatedPublisher.class);
+        rabbitPublisher = mock(OutboxEventPublisher.class);
+        sqsPublisher = mock(OutboxEventPublisher.class);
         when(rabbitPublisher.destination()).thenReturn(OutboxDestination.RABBITMQ);
         when(sqsPublisher.destination()).thenReturn(OutboxDestination.SQS);
         publisher = new OutboxPublisher(
@@ -49,11 +49,8 @@ class OutboxPublisherTest {
 
         publisher.publishPendingEvents();
 
-        verify(rabbitPublisher).publish(
-                event.getId(),
-                event.toTicketCreatedEvent()
-        );
-        verify(sqsPublisher, never()).publish(any(), any());
+        verify(rabbitPublisher).publish(event);
+        verify(sqsPublisher, never()).publish(any());
         assertNotNull(event.getPublishedAt());
         assertNull(event.getLastError());
         assertEquals(0, event.getAttempts());
@@ -65,7 +62,7 @@ class OutboxPublisherTest {
         pending(event);
         doThrow(new IllegalStateException("broker unavailable"))
                 .when(sqsPublisher)
-                .publish(event.getId(), event.toTicketCreatedEvent());
+                .publish(event);
 
         publisher.publishPendingEvents();
         Instant firstRetryAt = event.getNextAttemptAt();
@@ -80,11 +77,8 @@ class OutboxPublisherTest {
         );
         assertTrue(firstRetryAt.isAfter(event.getCreatedAt()));
         assertTrue(secondRetryAt.isAfter(firstRetryAt));
-        verify(sqsPublisher, times(2)).publish(
-                event.getId(),
-                event.toTicketCreatedEvent()
-        );
-        verify(rabbitPublisher, never()).publish(any(), any());
+        verify(sqsPublisher, times(2)).publish(event);
+        verify(rabbitPublisher, never()).publish(any());
     }
 
     @Test
@@ -96,22 +90,10 @@ class OutboxPublisherTest {
 
         publisher.publishPendingEvents();
 
-        verify(rabbitPublisher).publish(
-                rabbitEvent.getId(),
-                rabbitEvent.toTicketCreatedEvent()
-        );
-        verify(rabbitPublisher, never()).publish(
-                sqsEvent.getId(),
-                sqsEvent.toTicketCreatedEvent()
-        );
-        verify(sqsPublisher).publish(
-                sqsEvent.getId(),
-                sqsEvent.toTicketCreatedEvent()
-        );
-        verify(sqsPublisher, never()).publish(
-                rabbitEvent.getId(),
-                rabbitEvent.toTicketCreatedEvent()
-        );
+        verify(rabbitPublisher).publish(rabbitEvent);
+        verify(rabbitPublisher, never()).publish(sqsEvent);
+        verify(sqsPublisher).publish(sqsEvent);
+        verify(sqsPublisher, never()).publish(rabbitEvent);
         assertNotNull(rabbitEvent.getPublishedAt());
         assertNotNull(sqsEvent.getPublishedAt());
     }
@@ -134,10 +116,10 @@ class OutboxPublisherTest {
         assertNull(event.getPublishedAt());
         assertEquals(1, event.getAttempts());
         assertEquals(
-                "IllegalStateException: No TicketCreated publisher configured for SQS",
+                "IllegalStateException: No outbox publisher configured for SQS",
                 event.getLastError()
         );
-        verify(rabbitPublisher, never()).publish(any(), any());
+        verify(rabbitPublisher, never()).publish(any());
     }
 
     private OutboxEvent event(OutboxDestination destination) {

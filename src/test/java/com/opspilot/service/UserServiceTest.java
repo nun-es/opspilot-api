@@ -5,8 +5,10 @@ import com.opspilot.dto.response.UserResponse;
 import com.opspilot.enums.RoleName;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.mapper.UserMapper;
+import com.opspilot.messaging.config.OutboxDestination;
 import com.opspilot.messaging.event.UserInvitationEvent;
-import com.opspilot.messaging.producer.UserInvitationProducer;
+import com.opspilot.model.OutboxEvent;
+import com.opspilot.repository.OutboxEventRepository;
 import com.opspilot.model.Role;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
@@ -46,7 +48,7 @@ class UserServiceTest {
     @Mock
     private UserRoleRepository userRoleRepository;
     @Mock
-    private UserInvitationProducer invitationProducer;
+    private OutboxEventRepository outboxEventRepository;
     @Mock
     private UserInvitationService invitationService;
 
@@ -60,7 +62,7 @@ class UserServiceTest {
                 roleRepository,
                 tenantRepository,
                 userRoleRepository,
-                invitationProducer,
+                outboxEventRepository,
                 invitationService
         );
     }
@@ -103,12 +105,18 @@ class UserServiceTest {
         assertSame(savedUser, userRoleCaptor.getValue().getUser());
         assertSame(role, userRoleCaptor.getValue().getRole());
         verify(invitationService).createInvitation(savedUser);
-        verify(invitationProducer).publish(new UserInvitationEvent(
+        ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(outboxCaptor.capture());
+        OutboxEvent invitation = outboxCaptor.getValue();
+        assertEquals(OutboxEvent.USER_INVITED, invitation.getEventType());
+        assertEquals(OutboxDestination.RABBITMQ, invitation.getDestination());
+        assertEquals(tenantId, invitation.getTenantId());
+        assertEquals(new UserInvitationEvent(
                 userId,
                 "New User",
                 "new.user@example.com",
                 "plain-invitation-token"
-        ));
+        ), invitation.toMessage());
         verify(userMapper).toResponse(savedUser);
     }
 
@@ -123,7 +131,7 @@ class UserServiceTest {
         );
 
         assertEquals("Tenant not found", exception.getMessage());
-        verifyNoInteractions(roleRepository, userRepository, userRoleRepository, invitationService, invitationProducer, userMapper);
+        verifyNoInteractions(roleRepository, userRepository, userRoleRepository, invitationService, outboxEventRepository, userMapper);
     }
 
     @Test
@@ -138,7 +146,7 @@ class UserServiceTest {
         );
 
         assertEquals("Role not found", exception.getMessage());
-        verifyNoInteractions(userRepository, userRoleRepository, invitationService, invitationProducer, userMapper);
+        verifyNoInteractions(userRepository, userRoleRepository, invitationService, outboxEventRepository, userMapper);
     }
 
     @Test
@@ -154,23 +162,23 @@ class UserServiceTest {
         );
 
         assertEquals("invitation persistence failed", exception.getMessage());
-        verifyNoInteractions(invitationProducer, userMapper);
+        verifyNoInteractions(outboxEventRepository, userMapper);
     }
 
     @Test
-    void shouldPropagatePublicationFailureSoTransactionCanRollBack() {
+    void shouldPropagateOutboxFailureSoTransactionCanRollBack() {
         UUID tenantId = UUID.randomUUID();
         stubTenantRoleAndUserPersistence(tenantId);
         when(invitationService.createInvitation(any(User.class))).thenReturn("token");
-        doThrow(new IllegalStateException("broker unavailable"))
-                .when(invitationProducer).publish(any(UserInvitationEvent.class));
+        when(outboxEventRepository.save(any(OutboxEvent.class)))
+                .thenThrow(new IllegalStateException("outbox write failed"));
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
                 () -> userService.createUser(validRequest(), tenantId)
         );
 
-        assertEquals("broker unavailable", exception.getMessage());
+        assertEquals("outbox write failed", exception.getMessage());
         verifyNoInteractions(userMapper);
     }
 

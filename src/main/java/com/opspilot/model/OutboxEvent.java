@@ -1,7 +1,10 @@
 package com.opspilot.model;
 
 import com.opspilot.messaging.config.OutboxDestination;
+import com.opspilot.messaging.event.TicketCorrelationRequestedEvent;
 import com.opspilot.messaging.event.TicketCreatedEvent;
+import com.opspilot.messaging.event.TicketResolvedEvent;
+import com.opspilot.messaging.event.UserInvitationEvent;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -19,6 +22,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Getter
@@ -28,6 +32,12 @@ import java.util.UUID;
 public class OutboxEvent {
 
     public static final String TICKET_CREATED = "TICKET_CREATED";
+    public static final String TICKET_RESOLVED = "TICKET_RESOLVED";
+    public static final String TICKET_CORRELATION_REQUESTED = "TICKET_CORRELATION_REQUESTED";
+    public static final String USER_INVITED = "USER_INVITED";
+
+    /** Payload fields that must not stay in the database once delivered. */
+    private static final Set<String> SECRET_FIELDS = Set.of("invitationToken");
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -47,7 +57,7 @@ public class OutboxEvent {
     private OutboxDestination destination;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "payload", nullable = false, updatable = false, columnDefinition = "jsonb")
+    @Column(name = "payload", nullable = false, columnDefinition = "jsonb")
     private Map<String, String> payload;
 
     @Column(name = "attempts", nullable = false)
@@ -70,18 +80,76 @@ public class OutboxEvent {
             OutboxDestination destination
     ) {
         Objects.requireNonNull(event);
-
-        OutboxEvent outboxEvent = new OutboxEvent();
-        outboxEvent.id = UUID.randomUUID();
-        outboxEvent.tenantId = Objects.requireNonNull(event.tenantId());
-        outboxEvent.aggregateId = Objects.requireNonNull(event.ticketId());
-        outboxEvent.eventType = TICKET_CREATED;
-        outboxEvent.destination = Objects.requireNonNull(destination);
-        outboxEvent.payload = new HashMap<>(Map.of(
+        return create(TICKET_CREATED, event.tenantId(), event.ticketId(), destination, Map.of(
                 "ticketId", event.ticketId().toString(),
                 "tenantId", event.tenantId().toString()
         ));
+    }
+
+    public static OutboxEvent ticketResolved(TicketResolvedEvent event) {
+        Objects.requireNonNull(event);
+        return create(TICKET_RESOLVED, event.tenantId(), event.ticketId(), OutboxDestination.RABBITMQ, Map.of(
+                "ticketId", event.ticketId().toString(),
+                "tenantId", event.tenantId().toString()
+        ));
+    }
+
+    public static OutboxEvent ticketCorrelationRequested(TicketCorrelationRequestedEvent event) {
+        Objects.requireNonNull(event);
+        return create(TICKET_CORRELATION_REQUESTED, event.tenantId(), event.ticketId(),
+                OutboxDestination.RABBITMQ, Map.of(
+                        "ticketId", event.ticketId().toString(),
+                        "tenantId", event.tenantId().toString()
+                ));
+    }
+
+    public static OutboxEvent userInvited(UUID tenantId, UserInvitationEvent event) {
+        Objects.requireNonNull(event);
+        return create(USER_INVITED, tenantId, event.userId(), OutboxDestination.RABBITMQ, Map.of(
+                "userId", event.userId().toString(),
+                "name", Objects.requireNonNull(event.name()),
+                "email", Objects.requireNonNull(event.email()),
+                "invitationToken", Objects.requireNonNull(event.invitationToken())
+        ));
+    }
+
+    private static OutboxEvent create(
+            String eventType,
+            UUID tenantId,
+            UUID aggregateId,
+            OutboxDestination destination,
+            Map<String, String> payload
+    ) {
+        OutboxEvent outboxEvent = new OutboxEvent();
+        outboxEvent.id = UUID.randomUUID();
+        outboxEvent.tenantId = Objects.requireNonNull(tenantId);
+        outboxEvent.aggregateId = Objects.requireNonNull(aggregateId);
+        outboxEvent.eventType = eventType;
+        outboxEvent.destination = Objects.requireNonNull(destination);
+        outboxEvent.payload = new HashMap<>(payload);
         return outboxEvent;
+    }
+
+    /** Rebuilds the message that is sent to the broker. */
+    public Object toMessage() {
+        return switch (eventType) {
+            case TICKET_CREATED -> toTicketCreatedEvent();
+            case TICKET_RESOLVED -> new TicketResolvedEvent(
+                    UUID.fromString(requiredPayload("tenantId")),
+                    UUID.fromString(requiredPayload("ticketId"))
+            );
+            case TICKET_CORRELATION_REQUESTED -> new TicketCorrelationRequestedEvent(
+                    UUID.fromString(requiredPayload("ticketId")),
+                    UUID.fromString(requiredPayload("tenantId"))
+            );
+            case USER_INVITED -> new UserInvitationEvent(
+                    UUID.fromString(requiredPayload("userId")),
+                    requiredPayload("name"),
+                    requiredPayload("email"),
+                    requiredPayload("invitationToken")
+            );
+            default -> throw new IllegalStateException("Unsupported outbox event type: " + eventType);
+        };
     }
 
     public TicketCreatedEvent toTicketCreatedEvent() {
@@ -97,6 +165,19 @@ public class OutboxEvent {
     public void markPublished(Instant publishedAt) {
         this.publishedAt = Objects.requireNonNull(publishedAt);
         this.lastError = null;
+        removeSecrets();
+    }
+
+    /**
+     * The invitation token is kept only as a hash in {@code user_invitations};
+     * the plain value must not outlive its delivery to the broker.
+     */
+    private void removeSecrets() {
+        if (payload.keySet().stream().anyMatch(SECRET_FIELDS::contains)) {
+            Map<String, String> redacted = new HashMap<>(payload);
+            redacted.keySet().removeAll(SECRET_FIELDS);
+            this.payload = redacted;
+        }
     }
 
     public void markFailed(Instant nextAttemptAt, Throwable failure) {

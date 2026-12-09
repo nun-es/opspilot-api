@@ -5,11 +5,12 @@ import com.opspilot.dto.response.UserResponse;
 import com.opspilot.enums.UserStatus;
 import com.opspilot.mapper.UserMapper;
 import com.opspilot.messaging.event.UserInvitationEvent;
-import com.opspilot.messaging.producer.UserInvitationProducer;
+import com.opspilot.model.OutboxEvent;
 import com.opspilot.model.Role;
 import com.opspilot.model.Tenant;
 import com.opspilot.model.User;
 import com.opspilot.model.UserRole;
+import com.opspilot.repository.OutboxEventRepository;
 import com.opspilot.repository.RoleRepository;
 import com.opspilot.repository.TenantRepository;
 import com.opspilot.repository.UserRepository;
@@ -30,16 +31,16 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final TenantRepository tenantRepository;
     private final UserRoleRepository userRoleRepository;
-    private final UserInvitationProducer userInvitationProducer;
+    private final OutboxEventRepository outboxEventRepository;
     private final UserInvitationService userInvitationService;
 
-    public UserService(UserRepository userRepository, UserMapper userMapper, RoleRepository roleRepository, TenantRepository tenantRepository, UserRoleRepository userRoleRepository, UserInvitationProducer userInvitationProducer, UserInvitationService userInvitationService) {
+    public UserService(UserRepository userRepository, UserMapper userMapper, RoleRepository roleRepository, TenantRepository tenantRepository, UserRoleRepository userRoleRepository, OutboxEventRepository outboxEventRepository, UserInvitationService userInvitationService) {
         this.userRepository = userRepository;
         this.userMapper = userMapper;
         this.roleRepository = roleRepository;
         this.tenantRepository = tenantRepository;
         this.userRoleRepository = userRoleRepository;
-        this.userInvitationProducer = userInvitationProducer;
+        this.outboxEventRepository = outboxEventRepository;
         this.userInvitationService = userInvitationService;
     }
 
@@ -58,7 +59,8 @@ public class UserService {
 
         UserInvitationEvent event = new UserInvitationEvent(userCreated.getId(), userCreated.getName(), userCreated.getEmail(), invitationToken);
 
-        userInvitationProducer.publish(event);
+        // Sent by the outbox only if the user is committed; never lost if the broker is down.
+        outboxEventRepository.save(OutboxEvent.userInvited(tenant.getId(), event));
 
         return userMapper.toResponse(userCreated);
 

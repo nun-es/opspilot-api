@@ -36,7 +36,7 @@ Java 21, Spring Boot 4.1.1 (Web MVC, Data JPA, Security + OAuth2 Resource Server
 - Nova exceção de domínio → registrar o mapeamento no `GlobalExceptionHandler`.
 - Controllers: anotações OpenAPI (`@Operation`, `@ApiResponses` usando `#/components/responses/...`), `@SecurityRequirement(name = "bearerAuth")`, rotas em `/api/v1/...`.
 - Schema só via Flyway (`src/main/resources/db/migration/V<n>__descricao.sql`); Hibernate apenas valida. Nunca edite migration já aplicada; crie a próxima versão (última: V42; V29–V37 não existem).
-- Eventos que precisam de garantia de entrega vão pelo Transactional Outbox (`outbox_events`), gravados na mesma transação. Consumers devem ser idempotentes (entrega pelo menos uma vez).
+- Todo evento publicado no broker passa pelo Transactional Outbox (`outbox_events`), gravado na mesma transação: via `OutboxEventListener` (eventos de domínio com `BEFORE_COMMIT`) ou `OutboxEventRepository.save` direto no service. Nunca publique com `RabbitTemplate` a partir de services ou listeners `AFTER_COMMIT`. Novo tipo de evento → factory em `OutboxEvent`, conversão em `toMessage()` e routing key em `RabbitOutboxEventPublisher`. Consumers devem ser idempotentes (entrega pelo menos uma vez).
 - Features AWS são condicionais por propriedade (`OPSPILOT_AWS_SQS_ENABLED`, `OPSPILOT_AWS_S3_ENABLED`); o fluxo padrão local roda sem AWS.
 - Commits: Conventional Commits em inglês (`feat(sqs): ...`, `fix(api): ...`). Documentação (README/docs) em português.
 

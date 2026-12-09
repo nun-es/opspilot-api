@@ -19,7 +19,7 @@ import java.util.Map;
 public class OutboxPublisher {
 
     private final OutboxEventRepository repository;
-    private final Map<OutboxDestination, TicketCreatedPublisher> publishers;
+    private final Map<OutboxDestination, OutboxEventPublisher> publishers;
     private final int batchSize;
     private final Duration retryInitialInterval;
     private final double retryMultiplier;
@@ -27,7 +27,7 @@ public class OutboxPublisher {
 
     public OutboxPublisher(
             OutboxEventRepository repository,
-            List<TicketCreatedPublisher> ticketCreatedPublishers,
+            List<OutboxEventPublisher> eventPublishers,
             @Value("${app.outbox.batch-size:100}") int batchSize,
             @Value("${app.outbox.retry.initial-interval:1s}") Duration retryInitialInterval,
             @Value("${app.outbox.retry.multiplier:2.0}") double retryMultiplier,
@@ -48,7 +48,7 @@ public class OutboxPublisher {
             );
         }
         this.repository = repository;
-        this.publishers = publishersByDestination(ticketCreatedPublishers);
+        this.publishers = publishersByDestination(eventPublishers);
         this.batchSize = batchSize;
         this.retryInitialInterval = retryInitialInterval;
         this.retryMultiplier = retryMultiplier;
@@ -70,16 +70,7 @@ public class OutboxPublisher {
 
     private void publish(OutboxEvent event, Instant now) {
         try {
-            if (!OutboxEvent.TICKET_CREATED.equals(event.getEventType())) {
-                throw new IllegalStateException(
-                        "Unsupported outbox event type: " + event.getEventType()
-                );
-            }
-            TicketCreatedPublisher publisher = publisherFor(event.getDestination());
-            publisher.publish(
-                    event.getId(),
-                    event.toTicketCreatedEvent()
-            );
+            publisherFor(event.getDestination()).publish(event);
             event.markPublished(now);
             log.info(
                     "Outbox event published. eventId={}, type={}, destination={}, "
@@ -105,29 +96,29 @@ public class OutboxPublisher {
         }
     }
 
-    private TicketCreatedPublisher publisherFor(OutboxDestination destination) {
-        TicketCreatedPublisher publisher = publishers.get(destination);
+    private OutboxEventPublisher publisherFor(OutboxDestination destination) {
+        OutboxEventPublisher publisher = publishers.get(destination);
         if (publisher == null) {
             throw new IllegalStateException(
-                    "No TicketCreated publisher configured for " + destination
+                    "No outbox publisher configured for " + destination
             );
         }
         return publisher;
     }
 
-    private Map<OutboxDestination, TicketCreatedPublisher> publishersByDestination(
-            List<TicketCreatedPublisher> candidates
+    private Map<OutboxDestination, OutboxEventPublisher> publishersByDestination(
+            List<OutboxEventPublisher> candidates
     ) {
-        EnumMap<OutboxDestination, TicketCreatedPublisher> mapped =
+        EnumMap<OutboxDestination, OutboxEventPublisher> mapped =
                 new EnumMap<>(OutboxDestination.class);
-        for (TicketCreatedPublisher candidate : candidates) {
-            TicketCreatedPublisher previous = mapped.put(
+        for (OutboxEventPublisher candidate : candidates) {
+            OutboxEventPublisher previous = mapped.put(
                     candidate.destination(),
                     candidate
             );
             if (previous != null) {
                 throw new IllegalStateException(
-                        "Multiple TicketCreated publishers configured for "
+                        "Multiple outbox publishers configured for "
                                 + candidate.destination()
                 );
             }
