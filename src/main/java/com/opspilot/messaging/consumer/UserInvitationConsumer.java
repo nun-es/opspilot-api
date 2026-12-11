@@ -15,7 +15,10 @@ public class UserInvitationConsumer {
         this.emailService = emailService;
     }
 
-    @RabbitListener(queues = RabbitConfig.USER_INVITATION_QUEUE)
+    @RabbitListener(
+            queues = RabbitConfig.USER_INVITATION_QUEUE,
+            containerFactory = "userInvitationListenerContainerFactory"
+    )
     public void consume(UserInvitationEvent event) {
         emailService.sendInvitation(event.email(), event.name(), event.invitationToken());
     }
