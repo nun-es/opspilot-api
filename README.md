@@ -181,6 +181,9 @@ O Docker Compose lê o `.env` automaticamente. Os valores versionados em `.env.e
 | `OUTBOX_PUBLISH_INTERVAL_MS` | Intervalo do publicador de eventos pendentes | `1000` |
 | `OUTBOX_BATCH_SIZE` | Quantidade máxima de eventos por lote | `100` |
 | `OUTBOX_PUBLISHER_CONFIRM_TIMEOUT` | Espera máxima pela confirmação do RabbitMQ | `5s` |
+| `OUTBOX_CLEANUP_RETENTION` | Por quanto tempo eventos já publicados ficam no Outbox antes de serem apagados (pendentes nunca são apagados) | `7d` |
+| `OUTBOX_CLEANUP_INTERVAL_MS` | Intervalo da limpeza de eventos publicados | `3600000` |
+| `OUTBOX_CLEANUP_BATCH_SIZE` | Eventos apagados por transação na limpeza | `1000` |
 | `MAIL_USERNAME` | Usuário e remetente SMTP | `dev@example.com` |
 | `MAIL_PASSWORD` | Senha da conta SMTP | `not-a-real-password` |
 | `APP_FRONTEND_URL` | URL usada nos links de ativação | `http://localhost:3000` |
