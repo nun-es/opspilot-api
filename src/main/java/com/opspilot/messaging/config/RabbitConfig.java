@@ -51,6 +51,15 @@ public class RabbitConfig {
 
     public static final String USER_INVITATION_QUEUE = "user.invitation.email";
 
+    public static final String USER_INVITATION_DLQ =
+            "user.invitation.email.dlq";
+
+    public static final String USER_INVITATION_DLX =
+            "user.invitation.email.dlx";
+
+    public static final String USER_INVITATION_FAILED_ROUTING_KEY =
+            "user.invitation.failed";
+
     public static final String TICKET_AI_ANALYSIS_QUEUE = "ticket.ai.analysis";
 
     public static final String TICKET_EMBEDDING_QUEUE =
@@ -99,7 +108,27 @@ public class RabbitConfig {
 
     @Bean
     public Queue userInvitationQueue() {
+        // Keep the existing arguments: persistent brokers may already have this queue.
         return new Queue(USER_INVITATION_QUEUE, true);
+    }
+
+    @Bean
+    public Queue userInvitationDlq() {
+        return new Queue(USER_INVITATION_DLQ, true);
+    }
+
+    @Bean
+    public DirectExchange userInvitationDeadLetterExchange() {
+        return new DirectExchange(USER_INVITATION_DLX);
+    }
+
+    @Bean
+    public Binding userInvitationDeadLetterBinding(
+            @Qualifier("userInvitationDlq") Queue dlq,
+            @Qualifier("userInvitationDeadLetterExchange") DirectExchange dlx
+    ) {
+        return BindingBuilder.bind(dlq).to(dlx)
+                .with(USER_INVITATION_FAILED_ROUTING_KEY);
     }
 
     @Bean
@@ -345,6 +374,56 @@ public class RabbitConfig {
             SimpleRabbitListenerContainerFactoryConfigurer configurer,
             ConnectionFactory connectionFactory,
             @Qualifier("slaAlertRetryInterceptor") MethodInterceptor retryInterceptor
+    ) {
+        return requeueingListenerContainerFactory(
+                configurer, connectionFactory, retryInterceptor);
+    }
+
+    @Bean("userInvitationDlqRepublishRecoverer")
+    public MessageRecoverer userInvitationDlqRepublishRecoverer(
+            ConnectionFactory connectionFactory
+    ) {
+        return republishToDeadLetterWithConfirms(
+                connectionFactory,
+                USER_INVITATION_DLX,
+                USER_INVITATION_FAILED_ROUTING_KEY
+        );
+    }
+
+    /**
+     * Retries SMTP failures that can succeed later. Invalid credentials or an
+     * invalid message go straight to the DLQ, as for SLA alert e-mails.
+     */
+    @Bean("userInvitationRetryInterceptor")
+    public MethodInterceptor userInvitationRetryInterceptor(
+            @Qualifier("userInvitationDlqRepublishRecoverer") MessageRecoverer recoverer,
+            @Value("${app.invitation.retry.max-attempts:3}") int maxAttempts,
+            @Value("${app.invitation.retry.initial-interval:1s}") Duration initialInterval,
+            @Value("${app.invitation.retry.multiplier:2.0}") double multiplier,
+            @Value("${app.invitation.retry.max-interval:10s}") Duration maxInterval
+    ) {
+        if (maxAttempts < 1) {
+            throw new IllegalArgumentException("User invitation max attempts must be positive");
+        }
+        return RetryInterceptorBuilder.stateless()
+                // maxRetries excludes the initial delivery.
+                .maxRetries(maxAttempts - 1)
+                .backOffOptions(initialInterval.toMillis(), multiplier,
+                        maxInterval.toMillis())
+                .configureRetryPolicy(policy -> policy.excludes(
+                        MailAuthenticationException.class,
+                        MailParseException.class,
+                        IllegalArgumentException.class
+                ))
+                .recoverer(recoverer)
+                .build();
+    }
+
+    @Bean("userInvitationListenerContainerFactory")
+    public SimpleRabbitListenerContainerFactory userInvitationListenerContainerFactory(
+            SimpleRabbitListenerContainerFactoryConfigurer configurer,
+            ConnectionFactory connectionFactory,
+            @Qualifier("userInvitationRetryInterceptor") MethodInterceptor retryInterceptor
     ) {
         return requeueingListenerContainerFactory(
                 configurer, connectionFactory, retryInterceptor);

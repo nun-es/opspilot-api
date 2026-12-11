@@ -164,7 +164,7 @@ flowchart LR
     qEmbedding{{"ticket.solution.embedding<br/>key: ticket.resolved<br/>DLQ: ticket.solution.embedding.dlq"}}:::queue
     qCorrelation{{"ticket.incident.correlation<br/>key: ticket.correlation.requested<br/>DLQ: ticket.incident.correlation.dlq"}}:::queue
     qSla{{"sla.alert.notification<br/>key: sla.alert.created<br/>DLQ: sla.alert.notification.dlq"}}:::queue
-    qInvite{{"user.invitation.email<br/>key: user.invited<br/>sem DLQ"}}:::queue
+    qInvite{{"user.invitation.email<br/>key: user.invited<br/>DLQ: user.invitation.email.dlq"}}:::queue
 
     sqs{{"Amazon SQS<br/>TicketCreated"}}:::queue
     sqsDlq{{"Amazon SQS DLQ<br/>RedrivePolicy"}}:::queue
@@ -196,7 +196,7 @@ flowchart LR
     classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
 
-- **RabbitMQ:** cada consumer com DLQ tenta 3 vezes com backoff exponencial. Depois disso, um `MessageRecoverer` republica a mensagem na DLQ. Para análise de IA e alertas de SLA, os recoverers (`TicketAiDeadLetterRecoverer`, `SlaAlertDeadLetterRecoverer`) também marcam o registro como `FAILED` antes de republicar.
+- **RabbitMQ:** cada consumer tenta 3 vezes com backoff exponencial. Falhas permanentes, como credencial SMTP inválida nos e-mails, não são repetidas. Quando as tentativas acabam, ou na falha permanente, um `MessageRecoverer` republica a mensagem na DLQ. Para análise de IA e alertas de SLA, os recoverers (`TicketAiDeadLetterRecoverer`, `SlaAlertDeadLetterRecoverer`) também marcam o registro como `FAILED` antes de republicar.
 - **SQS:** a mensagem só é apagada depois do sucesso. Em caso de falha, ela volta à fila quando o visibility timeout expira. Depois de `maxReceiveCount` recebimentos, a própria AWS move a mensagem para a DLQ. A aplicação não cria a DLQ; ela só valida a `RedrivePolicy` no startup.
 
 ## Fluxos principais

@@ -100,6 +100,12 @@ app:
       initial-interval: ${SLA_RETRY_INITIAL_INTERVAL:1s}
       multiplier: ${SLA_RETRY_MULTIPLIER:2.0}
       max-interval: ${SLA_RETRY_MAX_INTERVAL:10s}
+  invitation:
+    retry:
+      max-attempts: ${INVITATION_RETRY_MAX_ATTEMPTS:3}
+      initial-interval: ${INVITATION_RETRY_INITIAL_INTERVAL:1s}
+      multiplier: ${INVITATION_RETRY_MULTIPLIER:2.0}
+      max-interval: ${INVITATION_RETRY_MAX_INTERVAL:10s}
   embedding:
     retry:
       max-attempts: ${EMBEDDING_RETRY_MAX_ATTEMPTS:3}

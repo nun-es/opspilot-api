@@ -203,7 +203,7 @@ O override habilita o cliente SQS e monta configuração/cache AWS externos ao r
 - análise assíncrona de tickets pelo Ollama, com sugestão de prioridade, tipo, equipe e ações;
 - revisão das sugestões de IA, com aceite ou rejeição;
 - RAG com até cinco tickets resolvidos semelhantes, filtrados por tenant e similaridade vetorial;
-- filas de retry e dead letter para falhas no processamento de IA e embeddings.
+- filas de retry e dead letter para falhas no processamento de IA, embeddings, correlação de incidentes, alertas de SLA e convites.
 
 ### Copiloto de Contenção de Incidentes
 
