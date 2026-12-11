@@ -213,6 +213,18 @@ O override habilita o cliente SQS e monta configuração/cache AWS externos ao r
 
 Ambos os endpoints exigem `ADMIN`, `MANAGER` ou `AGENT` e preservam a visibilidade por tenant e por ticket. As recomendações são informativas; nenhuma ação é executada automaticamente.
 
+## Limitações conhecidas
+
+Estas limitações são decisões desta versão, não esquecimentos. Cada item diz o impacto e como lidar com ele.
+
+- **O tempo real de incidentes (SSE) funciona com uma réplica só.** O `IncidentRealtimeService` guarda as conexões em memória. Com várias instâncias da API, o cliente só recebe os eventos gerados na instância em que está conectado. Para escalar, seria preciso distribuir esses eventos entre as réplicas, por exemplo pelo RabbitMQ. Como o evento não carrega dados, o cliente também pode recarregar a lista pela API REST.
+- **O reprocessamento das DLQs é manual.** Nenhum componente consome as DLQs do RabbitMQ (`*.dlq`) nem a DLQ do SQS. As mensagens ficam guardadas até alguém analisar e reenviar: no RabbitMQ, pela interface de gerenciamento (`http://localhost:15672`) com uma ferramenta como o plugin Shovel; no SQS, pelo redrive da AWS. O caso do SQS está detalhado em [DLQ e reconciliação](#dlq-e-reconciliação).
+- **Um convite pode chegar duplicado.** A entrega é pelo menos uma vez. Se o SMTP aceitar o e-mail e a confirmação da mensagem se perder, o convite é reenviado. Os dois e-mails têm o mesmo link de ativação.
+- **A chamada ao modelo de IA pode se repetir.** A idempotência protege os dados no banco, mas, em alguns cenários de falha, uma reentrega chama o Ollama de novo para o mesmo ticket. Os cenários estão em [DLQ e reconciliação](#dlq-e-reconciliação).
+- **`TicketCreated` trata falhas de formas diferentes no RabbitMQ e no SQS.** No RabbitMQ, a aplicação tenta 3 vezes, com backoff de 1s a 5s, e esses valores são fixos no código. No SQS, quem controla é a AWS: a mensagem volta depois do visibility timeout e vai para a DLQ após `OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT` recebimentos (padrão `5`). Trocar de transporte muda quantas vezes a análise é tentada e quanto tempo ela leva para chegar à DLQ.
+- **Uma mensagem em retry segura a fila durante o backoff.** O retry dos consumers do RabbitMQ roda na própria thread do listener, e cada fila tem um consumer por instância. Enquanto uma mensagem espera a próxima tentativa (alguns segundos com os valores padrão), as outras mensagens da mesma fila aguardam.
+- **Tokens JWT não podem ser revogados.** Os tokens são stateless e valem até expirar (`OPSPILOT_JWT_TTL`, padrão `1h`). Trocar a senha não invalida os tokens já emitidos. Para invalidar todos de uma vez, troque o `OPSPILOT_JWT_SECRET`; isso desconecta todos os usuários.
+
 ## Pré-requisitos
 
 Para executar toda a aplicação com containers:
