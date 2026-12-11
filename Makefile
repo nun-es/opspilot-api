@@ -7,33 +7,33 @@ DOCKER_COMPOSE_LOCAL = docker compose -f docker-compose.yaml
 APP_CONTAINER = opspilot-api
 DB_CONTAINER = opspilot-postgres
 
-# Inicia o OpsPilot com integração AWS
+# Starts OpsPilot with the AWS integration
 up:
 	$(DOCKER_COMPOSE) up --build
 
-# Inicia o OpsPilot sem integração AWS
+# Starts OpsPilot without the AWS integration
 up-local:
 	$(DOCKER_COMPOSE_LOCAL) up --build
 
-# Para e remove os containers
+# Stops and removes the containers
 down:
 	$(DOCKER_COMPOSE) down
 
-# Remove containers e volumes (apaga dados persistidos)
+# Removes containers and volumes (deletes persisted data)
 down-v:
 	$(DOCKER_COMPOSE) down -v
 
-# Acompanha os logs
+# Follows the logs
 logs:
 	$(DOCKER_COMPOSE) logs -f
 
-# Lista os containers
+# Lists the containers
 ps:
 	$(DOCKER_COMPOSE) ps
 
-# Acessa o PostgreSQL
+# Opens a PostgreSQL shell
 db-shell:
 	$(DOCKER_COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
-# Reinicia a aplicação
+# Restarts the application
 restart: down up

@@ -2,49 +2,49 @@
 
 [![Backend CI](https://github.com/nun-es/opspilot-api/actions/workflows/ci.yml/badge.svg)](https://github.com/nun-es/opspilot-api/actions/workflows/ci.yml)
 
-## Visão geral
+## Overview
 
-O OpsPilot é uma API para operação de suporte técnico em múltiplas organizações. O sistema centraliza usuários, equipes, serviços gerenciados, políticas de SLA e tickets, mantendo cada organização isolada por tenant.
+OpsPilot is an API for running technical support across multiple organizations. It brings together users, teams, managed services, SLA policies and tickets, and keeps each organization isolated by tenant.
 
-O fluxo de tickets inclui histórico de alterações, comentários, atribuição, prazos de primeira resposta e resolução e triagem assistida por IA. A análise usa o Ollama e recupera soluções de tickets resolvidos semelhantes por busca vetorial no PostgreSQL com pgvector (RAG).
+The ticket flow includes change history, comments, assignment, first-response and resolution deadlines, and AI-assisted triage. The analysis uses Ollama and retrieves solutions from similar resolved tickets through vector search in PostgreSQL with pgvector (RAG).
 
-## Tecnologias
+## Technologies
 
 - Java 21;
-- Spring Boot 4.1.1, Spring Web MVC, Spring Data JPA, Spring Security e OAuth2 Resource Server;
-- Spring Boot Actuator para probes de liveness e readiness;
-- Maven 3.9.16 por meio do Maven Wrapper;
-- PostgreSQL 17 com pgvector;
-- Flyway para versionamento do banco de dados;
-- RabbitMQ 4 e Amazon SQS opcional para processamento assíncrono;
-- Ollama para geração de análises e embeddings;
-- Springdoc OpenAPI para documentação da API;
-- MapStruct e Lombok;
-- JUnit 5, Mockito e Testcontainers;
-- Docker e Docker Compose.
+- Spring Boot 4.1.1, Spring Web MVC, Spring Data JPA, Spring Security and OAuth2 Resource Server;
+- Spring Boot Actuator for liveness and readiness probes;
+- Maven 3.9.16 through the Maven Wrapper;
+- PostgreSQL 17 with pgvector;
+- Flyway for database versioning;
+- RabbitMQ 4, and optionally Amazon SQS, for asynchronous processing;
+- Ollama for analyses and embeddings;
+- Springdoc OpenAPI for API documentation;
+- MapStruct and Lombok;
+- JUnit 5, Mockito and Testcontainers;
+- Docker and Docker Compose.
 
-## Arquitetura
+## Architecture
 
-Os diagramas seguem a ideia do [C4 Model](https://c4model.com/), do geral para o detalhe. Aqui estão o contexto e os containers. Os componentes internos, os fluxos principais (criação de ticket com IA e RAG, embedding de soluções, correlação de incidentes com SSE) e o modelo de dados estão em [docs/architecture.md](docs/architecture.md).
+The diagrams follow the idea of the [C4 Model](https://c4model.com/), from the big picture to the details. This section shows the context and the containers. The internal components, the main flows (ticket creation with AI and RAG, solution embeddings, incident correlation with SSE) and the data model are in [docs/architecture.md](docs/architecture.md).
 
-Legenda: azul = componente interno; cinza tracejado = sistema externo; cilindro verde = banco ou armazenamento; hexágono laranja = broker ou fila. As setas indicam quem inicia a comunicação, e o rótulo diz o protocolo.
+Legend: blue = internal component; dashed gray = external system; green cylinder = database or storage; orange hexagon = broker or queue. Arrows point from the side that starts the communication, and the label names the protocol.
 
-### Contexto
+### Context
 
 ```mermaid
 flowchart LR
-    usuarios["Usuários<br/>ADMIN, MANAGER, AGENT, CUSTOMER"]:::external
+    usuarios["Users<br/>ADMIN, MANAGER, AGENT, CUSTOMER"]:::external
     frontend["opspilot-front<br/>(React + Vite)"]:::external
-    opspilot["Sistema OpsPilot<br/>opspilot-api, PostgreSQL,<br/>RabbitMQ e Ollama"]:::internal
-    smtp["Servidor SMTP<br/>MAIL_HOST"]:::external
-    sqs{{"Amazon SQS<br/>(opcional)"}}:::queue
-    s3[("Amazon S3<br/>(opcional)")]:::db
+    opspilot["OpsPilot system<br/>opspilot-api, PostgreSQL,<br/>RabbitMQ and Ollama"]:::internal
+    smtp["SMTP server<br/>MAIL_HOST"]:::external
+    sqs{{"Amazon SQS<br/>(optional)"}}:::queue
+    s3[("Amazon S3<br/>(optional)")]:::db
 
     usuarios -->|"HTTPS"| frontend
     frontend -->|"HTTP/REST + JWT, SSE"| opspilot
-    frontend -->|"HTTPS (URL pré-assinada)"| s3
+    frontend -->|"HTTPS (presigned URL)"| s3
     opspilot -->|"SMTP"| smtp
-    smtp -->|"e-mail de convite e alerta de SLA"| usuarios
+    smtp -->|"invitation and SLA alert e-mails"| usuarios
     opspilot -->|"AWS SDK (HTTPS)"| sqs
     opspilot -->|"AWS SDK (HTTPS)"| s3
 
@@ -54,42 +54,42 @@ flowchart LR
     classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
 
-- **Usuários:** cada organização (tenant) tem administradores, gestores, agentes e clientes. Todo acesso é limitado ao tenant do JWT.
-- **Web frontend:** consome a API e recebe os links dos e-mails (`APP_FRONTEND_URL`). Não faz parte deste repositório: o código está em [nun-es/opspilot-front](https://github.com/nun-es/opspilot-front).
-- **Amazon SQS e Amazon S3:** opcionais. O SQS pode transportar `TicketCreated`, e o S3 guarda anexos de tickets. O fluxo local padrão roda sem AWS.
+- **Users:** each organization (tenant) has administrators, managers, agents and customers. All access is limited to the tenant in the JWT.
+- **Web frontend:** consumes the API and receives the links from the e-mails (`APP_FRONTEND_URL`). It is not part of this repository: the code is in [nun-es/opspilot-front](https://github.com/nun-es/opspilot-front).
+- **Amazon SQS and Amazon S3:** optional. SQS can carry `TicketCreated`, and S3 stores ticket attachments. The default local setup runs without AWS.
 
 ### Containers
 
 ```mermaid
 flowchart LR
     frontend["opspilot-front<br/>(React + Vite)"]:::external
-    smtp["Servidor SMTP<br/>MAIL_HOST"]:::external
+    smtp["SMTP server<br/>MAIL_HOST"]:::external
 
     subgraph compose["docker-compose.yaml"]
-        api["opspilot-api<br/>Spring Boot: REST, consumers e schedulers"]:::internal
+        api["opspilot-api<br/>Spring Boot: REST, consumers and schedulers"]:::internal
         postgres[("postgres<br/>PostgreSQL 17 + pgvector")]:::db
         rabbitmq{{"rabbitmq<br/>exchange opspilot.events"}}:::queue
-        ollama["ollama<br/>qwen2.5:3b e nomic-embed-text"]:::internal
-        ollamaInit["ollama-init<br/>baixa os modelos"]:::internal
-        backup["postgres-backup<br/>profile backup"]:::internal
+        ollama["ollama<br/>qwen2.5:3b and nomic-embed-text"]:::internal
+        ollamaInit["ollama-init<br/>pulls the models"]:::internal
+        backup["postgres-backup<br/>backup profile"]:::internal
     end
 
     subgraph aws["AWS (docker-compose.aws.yaml)"]
-        sqs{{"Amazon SQS<br/>fila Standard de TicketCreated"}}:::queue
-        sqsDlq{{"Amazon SQS DLQ<br/>provisionada fora da aplicação"}}:::queue
-        s3[("Amazon S3<br/>anexos de tickets")]:::db
+        sqs{{"Amazon SQS<br/>Standard queue for TicketCreated"}}:::queue
+        sqsDlq{{"Amazon SQS DLQ<br/>provisioned outside the application"}}:::queue
+        s3[("Amazon S3<br/>ticket attachments")]:::db
     end
 
     frontend -->|"HTTP/REST + JWT, SSE"| api
-    frontend -->|"HTTPS PUT/GET (URL pré-assinada)"| s3
+    frontend -->|"HTTPS PUT/GET (presigned URL)"| s3
     api -->|"JDBC"| postgres
-    api -->|"AMQP (publica e consome)"| rabbitmq
+    api -->|"AMQP (publishes and consumes)"| rabbitmq
     api -->|"HTTP /api/generate, /api/embed"| ollama
     api -->|"SQS SendMessage, ReceiveMessage"| sqs
     sqs -->|"RedrivePolicy (maxReceiveCount)"| sqsDlq
     api -->|"S3 presign, HeadObject"| s3
     api -->|"SMTP (STARTTLS)"| smtp
-    ollamaInit -->|"HTTP (pull dos modelos)"| ollama
+    ollamaInit -->|"HTTP (model pull)"| ollama
     backup -->|"pg_dump"| postgres
 
     classDef internal fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
@@ -98,58 +98,58 @@ flowchart LR
     classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
 
-- **opspilot-api:** um único processo Spring Boot. Além da API REST, ele roda os consumers do RabbitMQ e do SQS e os jobs agendados (Outbox, limpeza do Outbox, monitoramento e publicação de alertas de SLA). Não há workers separados.
-- **postgres:** dados de domínio, embeddings (pgvector) e as tabelas de Outbox. O schema é versionado pelo Flyway.
-- **rabbitmq:** transporte padrão dos eventos assíncronos, com DLQs. As filas estão em [docs/architecture.md](docs/architecture.md#filas-consumers-e-dlqs).
-- **ollama:** gera as análises de IA e os embeddings. O `ollama-init` baixa os modelos antes de a API subir.
-- **postgres-backup:** job sob demanda, descrito em [Backup e restauração do PostgreSQL](#backup-e-restauração-do-postgresql).
+- **opspilot-api:** a single Spring Boot process. Besides the REST API, it runs the RabbitMQ and SQS consumers and the scheduled jobs (Outbox, Outbox cleanup, SLA monitoring and SLA alert publishing). There are no separate workers.
+- **postgres:** domain data, embeddings (pgvector) and the Outbox tables. Flyway versions the schema.
+- **rabbitmq:** default transport for asynchronous events, with DLQs. The queues are in [docs/architecture.md](docs/architecture.md#queues-consumers-and-dlqs).
+- **ollama:** generates the AI analyses and the embeddings. `ollama-init` pulls the models before the API starts.
+- **postgres-backup:** on-demand job, described in [PostgreSQL backup and restore](#postgresql-backup-and-restore).
 
-### Visão geral do funcionamento
+### How it works
 
-A API REST concentra autenticação, autorização e regras de negócio. Os dados de domínio possuem `tenant_id`, e as consultas usam o tenant presente no JWT para limitar o acesso à organização autenticada. O Flyway aplica as migrations na inicialização e o Hibernate valida o schema.
+The REST API handles authentication, authorization and business rules. Domain data has a `tenant_id`, and queries use the tenant from the JWT to limit access to the authenticated organization. Flyway applies the migrations at startup and Hibernate validates the schema.
 
-Todo evento assíncrono é gravado na tabela `outbox_events` na mesma transação da mudança que o gerou (Transactional Outbox): ticket criado, ticket resolvido, pedido de correlação de incidentes e convite de usuário. Assim, um evento só existe se a mudança foi confirmada no banco, e nenhum se perde se o broker estiver fora: ele fica pendente até ser publicado. Publicar um desses eventos fora de uma transação gera erro, em vez de descartá-lo em silêncio. O token de convite fica no Outbox apenas até a publicação e é removido em seguida, pois o banco guarda só o hash. Alertas de SLA usam o mesmo padrão com a própria tabela `ticket_sla_alerts`. Cada evento registra seu destino: RabbitMQ por padrão ou SQS para `TicketCreated`. Alterar o provider não redireciona eventos antigos. O publicador bloqueia lotes pendentes com `SKIP LOCKED`, aguarda a confirmação do RabbitMQ ou a aceitação de `SendMessage` pelo SQS e repete falhas com backoff exponencial. A entrega é pelo menos uma vez: o identificador estável do Outbox segue no `messageId` do RabbitMQ ou no atributo `eventId` do SQS. Os consumidores toleram reentrega: análise de IA, embeddings e correlação são idempotentes por ticket e tenant; um convite reentregue pode gerar um e-mail duplicado. O consumidor consulta tickets resolvidos semelhantes com pgvector, envia o contexto ao Ollama e persiste a sugestão. Ao resolver um ticket, outro fluxo assíncrono gera e armazena seu embedding. Convites de usuários também são enviados por uma fila dedicada.
+Every asynchronous event is stored in the `outbox_events` table in the same transaction as the change that produced it (Transactional Outbox): ticket created, ticket resolved, incident correlation request and user invitation. So an event only exists if the change was committed, and none is lost while the broker is down: it stays pending until it is published. Publishing one of these events outside a transaction raises an error instead of dropping it silently. The invitation token stays in the Outbox only until publication and is removed afterwards, because the database keeps only its hash. SLA alerts follow the same pattern with their own `ticket_sla_alerts` table. Each event records its destination: RabbitMQ by default, or SQS for `TicketCreated`. Changing the provider does not redirect older events. The publisher locks pending batches with `SKIP LOCKED`, waits for the RabbitMQ confirmation or for SQS to accept `SendMessage`, and retries failures with exponential backoff. Delivery is at least once: the stable Outbox id goes in the RabbitMQ `messageId` or in the SQS `eventId` attribute. Consumers tolerate redelivery: AI analysis, embeddings and correlation are idempotent per ticket and tenant; a redelivered invitation may send a duplicate e-mail. The consumer looks up similar resolved tickets with pgvector, sends the context to Ollama and stores the suggestion. When a ticket is resolved, another asynchronous flow generates and stores its embedding. User invitations are also sent through a dedicated queue.
 
-## Amazon SQS: publicação e consumo
+## Amazon SQS: publishing and consuming
 
-Somente `TicketCreated` pode usar SQS. Embeddings de resolução, correlação de incidentes, alertas de SLA e convites continuam no RabbitMQ; ele ainda é necessário para a aplicação completa. Os dois transportes reutilizam o mesmo serviço de análise, sem duplicar regras de negócio. São suportadas filas **Standard**, com URL regional HTTPS (`https://sqs.<região>.amazonaws.com/<conta>/<fila>`; domínio `.amazonaws.com.cn` na China), não FIFO.
+Only `TicketCreated` can use SQS. Resolution embeddings, incident correlation, SLA alerts and invitations stay on RabbitMQ, which is still required for the full application. Both transports reuse the same analysis service, without duplicating business rules. **Standard** queues are supported, with a regional HTTPS URL (`https://sqs.<region>.amazonaws.com/<account>/<queue>`; `.amazonaws.com.cn` domain in China), not FIFO.
 
-### Producer e Consumer independentes
+### Independent Producer and Consumer
 
-| Configuração | Padrão | Efeito |
+| Setting | Default | Effect |
 | --- | --- | --- |
-| `OPSPILOT_TICKET_CREATED_PROVIDER` | `rabbitmq` | Destino de novos eventos do Outbox: `rabbitmq` ou `sqs` |
-| `OPSPILOT_AWS_SQS_ENABLED` | `false` | Cria cliente AWS e Producer SQS |
-| `AWS_REGION` | `us-east-1` | Região do cliente, correspondente à URL |
-| `OPSPILOT_AWS_SQS_QUEUE_URL` | vazio | URL da fila principal existente |
-| `OPSPILOT_AWS_SQS_CONSUMER_ENABLED` | `false` | Habilita consumo e validação obrigatória da DLQ |
-| `OPSPILOT_AWS_SQS_VERIFY_ON_STARTUP` | `false` | Diagnóstico adicional de atributos da fila |
-| `OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT` | `5` | Deve coincidir com `RedrivePolicy.maxReceiveCount` |
+| `OPSPILOT_TICKET_CREATED_PROVIDER` | `rabbitmq` | Destination of new Outbox events: `rabbitmq` or `sqs` |
+| `OPSPILOT_AWS_SQS_ENABLED` | `false` | Creates the AWS client and the SQS Producer |
+| `AWS_REGION` | `us-east-1` | Client region, matching the URL |
+| `OPSPILOT_AWS_SQS_QUEUE_URL` | empty | URL of the existing main queue |
+| `OPSPILOT_AWS_SQS_CONSUMER_ENABLED` | `false` | Enables consumption and the required DLQ validation |
+| `OPSPILOT_AWS_SQS_VERIFY_ON_STARTUP` | `false` | Extra diagnosis of the queue attributes |
+| `OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT` | `5` | Must match `RedrivePolicy.maxReceiveCount` |
 | `OPSPILOT_AWS_SQS_CONSUMER_WAIT_TIME` | `20s` | Long polling |
-| `OPSPILOT_AWS_SQS_VISIBILITY_TIMEOUT` | `120s` | Invisibilidade por recebimento/renovação |
-| `OPSPILOT_AWS_SQS_VISIBILITY_EXTENSION_INTERVAL` | `60s` | Intervalo das renovações |
-| `OPSPILOT_AWS_SQS_MAX_PROCESSING_DURATION` | `5m` | Orçamento de renovação e confirmação |
-| `AI_PROCESSING_LEASE_DURATION` | `6m` | Reserva de processamento no PostgreSQL |
+| `OPSPILOT_AWS_SQS_VISIBILITY_TIMEOUT` | `120s` | Invisibility per receive/extension |
+| `OPSPILOT_AWS_SQS_VISIBILITY_EXTENSION_INTERVAL` | `60s` | Interval between extensions |
+| `OPSPILOT_AWS_SQS_MAX_PROCESSING_DURATION` | `5m` | Budget for extensions and acknowledgement |
+| `AI_PROCESSING_LEASE_DURATION` | `6m` | Processing reservation in PostgreSQL |
 
-Selecionar `sqs` exige integração habilitada, Producer disponível e URL válida já na inicialização, mesmo com Consumer desligado. Essa validação do Producer é local: não testa credenciais nem autorização por envio. Erros posteriores de rede, credenciais ou autorização permanecem sujeitos ao retry do Outbox.
+Selecting `sqs` requires the integration to be enabled, the Producer to be available and a valid URL at startup, even with the Consumer turned off. This Producer validation is local: it does not test credentials or per-send authorization. Later network, credential or authorization errors are handled by the Outbox retry.
 
-O Consumer pode ficar desligado temporariamente (`OPSPILOT_AWS_SQS_CONSUMER_ENABLED=false`) sem parar a publicação. Também pode ficar ligado com provider `rabbitmq` para drenar mensagens antigas. Desabilitar toda a integração exige provider `rabbitmq`, Consumer desligado e `OPSPILOT_AWS_SQS_ENABLED=false`. Eventos SQS já pendentes no Outbox exigem que a integração continue disponível até sua publicação; eles não são redirecionados automaticamente.
+The Consumer can be turned off temporarily (`OPSPILOT_AWS_SQS_CONSUMER_ENABLED=false`) without stopping publication. It can also stay on with the `rabbitmq` provider to drain older messages. Disabling the whole integration requires the `rabbitmq` provider, the Consumer turned off and `OPSPILOT_AWS_SQS_ENABLED=false`. SQS events already pending in the Outbox need the integration to stay available until they are published; they are not redirected automatically.
 
-### Idempotência, lease e visibility
+### Idempotency, lease and visibility
 
-O Consumer usa long polling, concorrência de uma mensagem por instância e valida corpo JSON e atributos `eventId`, `eventType`, `tenantId` e `aggregateId`. Exclui a mensagem apenas após persistir a análise e verificar o orçamento de visibilidade. Uma entrega repetida de análise concluída não chama a IA novamente.
+The Consumer uses long polling, a concurrency of one message per instance, and validates the JSON body and the `eventId`, `eventType`, `tenantId` and `aggregateId` attributes. It deletes the message only after storing the analysis and checking the visibility budget. A repeated delivery of a completed analysis does not call the AI again.
 
-A preparação usa bloqueios PostgreSQL e grava um token exclusivo com lease de seis minutos. Conclusão, liberação e falha do proprietário respeitam o token atual. Uma decisão terminal por esgotamento de tentativas nunca remove o claim ativo de outro worker. Claims expirados podem ser assumidos com um novo token; o worker antigo perde o direito de alterar o trabalho.
+Preparation uses PostgreSQL locks and stores an exclusive token with a six-minute lease. Completion, release and failure by the owner respect the current token. A terminal decision after exhausting attempts never removes another worker's active claim. Expired claims can be taken over with a new token; the old worker loses the right to change the work.
 
-A invisibilidade de 120 segundos é renovada a cada 60 segundos enquanto houver orçamento de cinco minutos. A lease de seis minutos fornece uma margem adicional para persistência e recuperação. A inicialização exige `processing lease > max processing duration`, `extension interval + 10s < visibility timeout` e `(maxReceiveCount - 1) × visibility timeout > processing lease`, para permitir uma tentativa após expirar uma reserva abandonada. Tempos enviados ao SQS usam segundos inteiros.
+The 120-second invisibility is extended every 60 seconds while the five-minute budget lasts. The six-minute lease gives extra margin for persistence and recovery. Startup requires `processing lease > max processing duration`, `extension interval + 10s < visibility timeout` and `(maxReceiveCount - 1) × visibility timeout > processing lease`, to allow one attempt after an abandoned reservation expires. Times sent to SQS use whole seconds.
 
-O orçamento de cinco minutos não interrompe à força consultas ou chamadas de IA: ao excedê-lo, a mensagem não é confirmada e a renovação termina. Uma operação externa já iniciada pode continuar. Ajuste também os timeouts do Ollama e do banco se mudar esses limites.
+The five-minute budget does not forcibly stop queries or AI calls: when it is exceeded, the message is not acknowledged and the extensions stop. An external operation that already started may continue. Also adjust the Ollama and database timeouts if you change these limits.
 
-### Timeouts e retries
+### Timeouts and retries
 
-Há um único cliente SQS e um pool HTTP compartilhado. Os limites abaixo são definidos em `SqsTimeouts`; o SDK usa no máximo três tentativas por chamada, sempre subordinadas ao orçamento total. O timeout HTTP de conexão e de aquisição do pool é de 2s; o de socket é de 25s, suficiente para long polling de 20s. Para operações curtas, o limite de tentativa de API interrompe a chamada antes do timeout de socket.
+There is a single SQS client and a shared HTTP pool. The limits below are defined in `SqsTimeouts`; the SDK makes at most three attempts per call, always within the total budget. The HTTP connection and pool acquisition timeout is 2s; the socket timeout is 25s, enough for 20s long polling. For short operations, the API attempt limit stops the call before the socket timeout.
 
-| Operação | Por tentativa | Total, incluindo retries |
+| Operation | Per attempt | Total, including retries |
 | --- | --- | --- |
 | `SendMessage` | 5s | 15s |
 | `ReceiveMessage` | 25s | 55s |
@@ -157,23 +157,23 @@ Há um único cliente SQS e um pool HTTP compartilhado. Os limites abaixo são d
 | `ChangeMessageVisibility` | 3s | 10s |
 | `GetQueueAttributes` | 5s | 15s |
 
-O timeout de publicação limita cada envio dentro da transação Outbox, não o lote completo. Uma falha de publicação agenda novo envio com backoff. Falhas de polling usam backoff de 1s até 30s. Falhas de processamento mantêm a mensagem na fila para nova entrega após a visibilidade expirar; o retry de processamento e a DLQ são controlados pelo SQS.
+The publication timeout limits each send inside the Outbox transaction, not the whole batch. A failed publication schedules a new send with backoff. Polling failures use a backoff from 1s up to 30s. Processing failures keep the message in the queue for a new delivery after visibility expires; SQS controls the processing retries and the DLQ.
 
-### DLQ e reconciliação
+### DLQ and reconciliation
 
-Antes de iniciar o polling, o Consumer consulta somente `GetQueueAttributes(RedrivePolicy)` na fila principal. A política precisa conter `maxReceiveCount` igual ao da aplicação e `deadLetterTargetArn` válido, de uma fila Standard distinta na mesma conta e região. Política ausente, inválida, incompatível ou inacessível impede a inicialização com erro claro, mesmo com `VERIFY_ON_STARTUP=false`. A aplicação não cria nem altera filas ou políticas IAM. A permissão de leitura é `sqs:GetQueueAttributes` na fila principal, já usada pelo diagnóstico; não é necessário ler ou consumir a DLQ para essa validação.
+Before polling starts, the Consumer only calls `GetQueueAttributes(RedrivePolicy)` on the main queue. The policy must contain a `maxReceiveCount` equal to the application's and a valid `deadLetterTargetArn`, pointing to a different Standard queue in the same account and region. A missing, invalid, mismatched or inaccessible policy stops startup with a clear error, even with `VERIFY_ON_STARTUP=false`. The application does not create or change queues or IAM policies. The read permission is `sqs:GetQueueAttributes` on the main queue, already used by the diagnosis; reading or consuming the DLQ is not needed for this validation.
 
-A verificação sintática do ARN não comprova a existência, retenção nem permissões da DLQ de destino. Essas propriedades pertencem ao provisionamento da infraestrutura. Mudanças feitas na AWS após a inicialização também exigem revalidação/reinício.
+The syntactic ARN check does not prove that the target DLQ exists, nor its retention or permissions. Those belong to the infrastructure provisioning. Changes made in AWS after startup also require revalidation or a restart.
 
-Na última falha de processamento, a aplicação tenta marcar a análise como `FAILED`, preservando análises concluídas e claims ativos. Há uma fronteira não transacional entre PostgreSQL e SQS: queda do processo, indisponibilidade do banco na última entrega, mensagem inválida, esgotamento de recebimentos durante um claim ativo ou alteração posterior da política podem deixar uma mensagem na DLQ com análise `PENDING` (ou sem análise). Não existe reconciliador automático nesta etapa. Inspecione DLQ e logs, consulte o estado por ticket/tenant, aguarde a expiração de claims ativos e faça reconciliação ou redrive supervisionado. Nunca remova um claim válido para forçar a reconciliação.
+On the last processing failure, the application tries to mark the analysis as `FAILED`, keeping completed analyses and active claims. There is a non-transactional boundary between PostgreSQL and SQS: a process crash, the database being unavailable on the last delivery, an invalid message, receives running out during an active claim, or a later policy change can leave a message in the DLQ with a `PENDING` analysis (or no analysis). There is no automatic reconciler at this stage. Inspect the DLQ and the logs, check the state per ticket/tenant, wait for active claims to expire, and do a supervised reconciliation or redrive. Never remove a valid claim to force reconciliation.
 
-A entrega pelo menos uma vez também permite publicação duplicada após timeout de envio ou queda antes do commit do Outbox, e reentrega após sucesso no banco seguido de falha no `DeleteMessage`. Tokens e idempotência protegem a persistência, mas não prometem execução única da chamada externa ao modelo.
+At-least-once delivery also allows a duplicate publication after a send timeout or a crash before the Outbox commit, and a redelivery after a database success followed by a `DeleteMessage` failure. Tokens and idempotency protect persistence, but they do not promise that the external model call runs only once.
 
-### Desenvolvimento local
+### Local development
 
-O fluxo local padrão continua sem AWS: configure `.env` a partir de `.env.example` e execute `docker compose up --build -d`. Para usar SQS, a fila principal e a DLQ devem existir previamente; configure a política fora da aplicação. Informe a URL real e os caminhos locais de configuração/cache AWS no `.env`, sem versionar credenciais. O SDK utiliza a cadeia padrão de credenciais (perfil local, identidade de workload ou role, conforme o ambiente).
+The default local setup still runs without AWS: create `.env` from `.env.example` and run `docker compose up --build -d`. To use SQS, the main queue and the DLQ must already exist; configure the policy outside the application. Set the real URL and the local AWS config/cache paths in `.env`, without committing credentials. The SDK uses the default credential chain (local profile, workload identity or role, depending on the environment).
 
-Para executar com o override AWS, configure no `.env`:
+To run with the AWS override, set in `.env`:
 
 ```dotenv
 OPSPILOT_TICKET_CREATED_PROVIDER=sqs
@@ -181,124 +181,124 @@ OPSPILOT_AWS_SQS_CONSUMER_ENABLED=true
 OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT=5
 AWS_PROFILE=opspilot
 AWS_REGION=us-east-1
-# Informe OPSPILOT_AWS_SQS_QUEUE_URL e os caminhos AWS locais existentes.
+# Set OPSPILOT_AWS_SQS_QUEUE_URL and the existing local AWS paths.
 ```
 
 ```bash
 docker compose -f docker-compose.yaml -f docker-compose.aws.yaml up --build -d
 ```
 
-O override habilita o cliente SQS e monta configuração/cache AWS externos ao repositório. Para execução direta na JVM, carregue seu ambiente e defina também `OPSPILOT_AWS_SQS_ENABLED=true` antes de `./mvnw spring-boot:run`. Essa execução com Consumer habilitado consulta a AWS no startup; os testes automatizados usam mocks ou HTTP em loopback e não fazem chamadas reais à AWS.
+The override enables the SQS client and mounts AWS config/cache from outside the repository. To run directly on the JVM, load your environment and also set `OPSPILOT_AWS_SQS_ENABLED=true` before `./mvnw spring-boot:run`. Running this way with the Consumer enabled calls AWS at startup; the automated tests use mocks or loopback HTTP and make no real AWS calls.
 
-## Funcionalidades
+## Features
 
-- criação de organização com o primeiro usuário administrador;
-- autenticação stateless com JWT e autorização por papéis (`ADMIN`, `MANAGER`, `AGENT` e `CUSTOMER`);
-- convite e ativação de usuários por token;
-- isolamento multi-tenant de usuários, equipes, serviços, SLAs e tickets;
-- gerenciamento de equipes, membros e serviços gerenciados;
-- criação, consulta e atualização de tickets, com atribuição a usuário ou equipe;
-- comentários e histórico cronológico de alterações do ticket;
-- políticas de SLA por serviço e prioridade, com prazos de primeira resposta e resolução;
-- análise assíncrona de tickets pelo Ollama, com sugestão de prioridade, tipo, equipe e ações;
-- revisão das sugestões de IA, com aceite ou rejeição;
-- RAG com até cinco tickets resolvidos semelhantes, filtrados por tenant e similaridade vetorial;
-- filas de retry e dead letter para falhas no processamento de IA, embeddings, correlação de incidentes, alertas de SLA e convites.
+- organization creation with the first administrator user;
+- stateless JWT authentication and role-based authorization (`ADMIN`, `MANAGER`, `AGENT` and `CUSTOMER`);
+- user invitation and activation by token;
+- multi-tenant isolation of users, teams, services, SLAs and tickets;
+- management of teams, members and managed services;
+- ticket creation, lookup and update, with assignment to a user or team;
+- ticket comments and chronological change history;
+- SLA policies per service and priority, with first-response and resolution deadlines;
+- asynchronous ticket analysis by Ollama, suggesting priority, type, team and actions;
+- review of AI suggestions, with accept or reject;
+- RAG with up to five similar resolved tickets, filtered by tenant and vector similarity;
+- retry and dead-letter queues for failures in AI processing, embeddings, incident correlation, SLA alerts and invitations.
 
-### Copiloto de Contenção de Incidentes
+### Incident Containment Copilot
 
-`GET /api/v1/incidents/{id}/containment` retorna indicadores e prioridades calculados a partir dos tickets visíveis ao usuário. Os estados de SLA usam os vencimentos e horários de aviso já gravados nos tickets, os mesmos utilizados pelo monitoramento. O endpoint não chama o modelo de IA.
+`GET /api/v1/incidents/{id}/containment` returns indicators and priorities calculated from the tickets the user can see. The SLA states use the due dates and warning times already stored on the tickets, the same ones used by monitoring. The endpoint does not call the AI model.
 
-`POST /api/v1/incidents/{id}/containment/recommendations` solicita até três ações de investigação. A busca histórica reutiliza o RAG de soluções resolvidas e filtra os resultados pelo acesso do usuário antes de enviá-los ao modelo. IDs de evidências retornados pela IA são validados contra esse conjunto. O resultado fica armazenado por usuário e incidente, é reaproveitado enquanto o contexto não muda e expira após 30 minutos. Falhas do provedor retornam o resumo operacional com `analysisStatus=UNAVAILABLE`.
+`POST /api/v1/incidents/{id}/containment/recommendations` requests up to three investigation actions. The historical search reuses the RAG of resolved solutions and filters the results by the user's access before sending them to the model. Evidence IDs returned by the AI are validated against that set. The result is stored per user and incident, reused while the context does not change, and expires after 30 minutes. Provider failures return the operational summary with `analysisStatus=UNAVAILABLE`.
 
-Ambos os endpoints exigem `ADMIN`, `MANAGER` ou `AGENT` e preservam a visibilidade por tenant e por ticket. As recomendações são informativas; nenhuma ação é executada automaticamente.
+Both endpoints require `ADMIN`, `MANAGER` or `AGENT` and keep visibility per tenant and per ticket. The recommendations are informational; no action runs automatically.
 
-## Limitações conhecidas
+## Known limitations
 
-Estas limitações são decisões desta versão, não esquecimentos. Cada item diz o impacto e como lidar com ele.
+These limitations are decisions of this version, not oversights. Each item states the impact and how to deal with it.
 
-- **O tempo real de incidentes (SSE) funciona com uma réplica só.** O `IncidentRealtimeService` guarda as conexões em memória. Com várias instâncias da API, o cliente só recebe os eventos gerados na instância em que está conectado. Para escalar, seria preciso distribuir esses eventos entre as réplicas, por exemplo pelo RabbitMQ. Como o evento não carrega dados, o cliente também pode recarregar a lista pela API REST.
-- **O reprocessamento das DLQs é manual.** Nenhum componente consome as DLQs do RabbitMQ (`*.dlq`) nem a DLQ do SQS. As mensagens ficam guardadas até alguém analisar e reenviar: no RabbitMQ, pela interface de gerenciamento (`http://localhost:15672`) com uma ferramenta como o plugin Shovel; no SQS, pelo redrive da AWS. O caso do SQS está detalhado em [DLQ e reconciliação](#dlq-e-reconciliação).
-- **Um convite pode chegar duplicado.** A entrega é pelo menos uma vez. Se o SMTP aceitar o e-mail e a confirmação da mensagem se perder, o convite é reenviado. Os dois e-mails têm o mesmo link de ativação.
-- **A chamada ao modelo de IA pode se repetir.** A idempotência protege os dados no banco, mas, em alguns cenários de falha, uma reentrega chama o Ollama de novo para o mesmo ticket. Os cenários estão em [DLQ e reconciliação](#dlq-e-reconciliação).
-- **`TicketCreated` trata falhas de formas diferentes no RabbitMQ e no SQS.** No RabbitMQ, a aplicação tenta 3 vezes, com backoff de 1s a 5s, e esses valores são fixos no código. No SQS, quem controla é a AWS: a mensagem volta depois do visibility timeout e vai para a DLQ após `OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT` recebimentos (padrão `5`). Trocar de transporte muda quantas vezes a análise é tentada e quanto tempo ela leva para chegar à DLQ.
-- **Uma mensagem em retry segura a fila durante o backoff.** O retry dos consumers do RabbitMQ roda na própria thread do listener, e cada fila tem um consumer por instância. Enquanto uma mensagem espera a próxima tentativa (alguns segundos com os valores padrão), as outras mensagens da mesma fila aguardam.
-- **Tokens JWT não podem ser revogados.** Os tokens são stateless e valem até expirar (`OPSPILOT_JWT_TTL`, padrão `1h`). Trocar a senha não invalida os tokens já emitidos. Para invalidar todos de uma vez, troque o `OPSPILOT_JWT_SECRET`; isso desconecta todos os usuários.
+- **Real-time incident updates (SSE) work with a single replica.** `IncidentRealtimeService` keeps the connections in memory. With several API instances, a client only receives the events produced on the instance it is connected to. To scale out, these events would need to be distributed across replicas, for example through RabbitMQ. Since the event carries no data, the client can also reload the list through the REST API.
+- **DLQ reprocessing is manual.** No component consumes the RabbitMQ DLQs (`*.dlq`) or the SQS DLQ. Messages stay there until someone inspects and resends them: on RabbitMQ, through the management UI (`http://localhost:15672`) with a tool such as the Shovel plugin; on SQS, through the AWS redrive. The SQS case is detailed in [DLQ and reconciliation](#dlq-and-reconciliation).
+- **An invitation may arrive twice.** Delivery is at least once. If SMTP accepts the e-mail and the message acknowledgement is lost, the invitation is sent again. Both e-mails have the same activation link.
+- **The AI model call may repeat.** Idempotency protects the data in the database, but in some failure scenarios a redelivery calls Ollama again for the same ticket. The scenarios are in [DLQ and reconciliation](#dlq-and-reconciliation).
+- **`TicketCreated` handles failures differently on RabbitMQ and SQS.** On RabbitMQ, the application makes 3 attempts, with a backoff from 1s to 5s, and these values are fixed in the code. On SQS, AWS is in control: the message comes back after the visibility timeout and goes to the DLQ after `OPSPILOT_AWS_SQS_DLQ_MAX_RECEIVE_COUNT` receives (default `5`). Switching transport changes how many times the analysis is attempted and how long it takes to reach the DLQ.
+- **A message in retry holds its queue during the backoff.** The RabbitMQ consumer retry runs on the listener thread itself, and each queue has one consumer per instance. While a message waits for its next attempt (a few seconds with the default values), the other messages in the same queue wait.
+- **JWTs cannot be revoked.** Tokens are stateless and stay valid until they expire (`OPSPILOT_JWT_TTL`, default `1h`). Changing the password does not invalidate tokens already issued. To invalidate all of them at once, change `OPSPILOT_JWT_SECRET`; this signs out every user.
 
-## Pré-requisitos
+## Prerequisites
 
-Para executar toda a aplicação com containers:
+To run the whole application with containers:
 
-- Docker Engine com o plugin Docker Compose.
+- Docker Engine with the Docker Compose plugin.
 
-Para executar a API ou o build localmente:
+To run the API or the build locally:
 
 - JDK 21;
-- Docker Engine ativo para PostgreSQL, RabbitMQ, Ollama e para os testes de integração;
-- Git, para obter o projeto.
+- a running Docker Engine for PostgreSQL, RabbitMQ, Ollama and the integration tests;
+- Git, to get the project.
 
-Não é necessário instalar Maven: o repositório inclui `mvnw` e fixa o Maven 3.9.16.
+You do not need to install Maven: the repository includes `mvnw` and pins Maven 3.9.16.
 
-## Configuração do ambiente
+## Environment setup
 
-Crie o arquivo local de configuração a partir do exemplo:
+Create the local configuration file from the example:
 
 ```bash
 cp .env.example .env
 ```
 
-O Docker Compose lê o `.env` automaticamente. Os valores versionados em `.env.example` são apenas exemplos locais e não são credenciais reais. Antes de usar outro ambiente, troque as senhas e informe uma conta SMTP válida caso queira enviar convites por e-mail.
+Docker Compose reads `.env` automatically. The values committed in `.env.example` are local examples only and are not real credentials. Before using another environment, change the passwords and set a valid SMTP account if you want to send invitation e-mails.
 
-| Variável | Uso | Exemplo local |
+| Variable | Purpose | Local example |
 | --- | --- | --- |
-| `POSTGRES_DB` | Nome do banco | `opspilot` |
-| `POSTGRES_USER` | Usuário do PostgreSQL | `opspilot` |
-| `POSTGRES_PASSWORD` | Senha do PostgreSQL | `change-me-local-only` |
-| `RABBIT_USER` | Usuário do RabbitMQ | `opspilot` |
-| `RABBIT_PASS` | Senha do RabbitMQ | `change-me-local-only` |
-| `OUTBOX_PUBLISH_INTERVAL_MS` | Intervalo do publicador de eventos pendentes | `1000` |
-| `OUTBOX_BATCH_SIZE` | Quantidade máxima de eventos por lote | `100` |
-| `OUTBOX_PUBLISHER_CONFIRM_TIMEOUT` | Espera máxima pela confirmação do RabbitMQ | `5s` |
-| `OUTBOX_CLEANUP_RETENTION` | Por quanto tempo eventos já publicados ficam no Outbox antes de serem apagados (pendentes nunca são apagados) | `7d` |
-| `OUTBOX_CLEANUP_INTERVAL_MS` | Intervalo da limpeza de eventos publicados | `3600000` |
-| `OUTBOX_CLEANUP_BATCH_SIZE` | Eventos apagados por transação na limpeza | `1000` |
-| `MAIL_HOST` | Servidor SMTP | `smtp.gmail.com` |
-| `MAIL_PORT` | Porta SMTP (STARTTLS) | `587` |
-| `MAIL_USERNAME` | Usuário e remetente SMTP | `dev@example.com` |
-| `MAIL_PASSWORD` | Senha da conta SMTP | `not-a-real-password` |
-| `APP_FRONTEND_URL` | URL usada nos links de ativação | `http://localhost:3000` |
-| `OLLAMA_BASE_URL` | URL do Ollama vista pela API no Compose | `http://ollama:11434` |
-| `OLLAMA_MODEL` | Modelo de análise de tickets | `qwen2.5:3b` |
-| `OLLAMA_EMBEDDING_MODEL` | Modelo de embeddings de 768 dimensões | `nomic-embed-text` |
-| `RAG_MIN_SIMILARITY` | Similaridade mínima entre `0` e `1` | `0.75` |
-| `BACKUP_RETENTION_DAYS` | Dias de retenção dos dumps gerados pelo serviço de backup | `14` |
-| `OPSPILOT_AWS_S3_ENABLED` | Habilita os anexos de tickets (upload por URL pré-assinada no S3). Com `false`, os endpoints `/api/v1/tickets/{ticketId}/attachments` não existem e `GET /api/v1/features` informa `ticketAttachmentsEnabled: false` | `false` |
-| `OPSPILOT_JWT_SECRET` | Segredo de assinatura dos tokens JWT (HS256, mínimo de 32 caracteres) | `change-me-local-only-jwt-secret-0123456789` |
-| `OPSPILOT_JWT_TTL` | Validade dos tokens de acesso | `1h` |
-| `OPSPILOT_AWS_S3_BUCKET` | Bucket S3 dos anexos; obrigatório quando `OPSPILOT_AWS_S3_ENABLED=true` | vazio |
+| `POSTGRES_DB` | Database name | `opspilot` |
+| `POSTGRES_USER` | PostgreSQL user | `opspilot` |
+| `POSTGRES_PASSWORD` | PostgreSQL password | `change-me-local-only` |
+| `RABBIT_USER` | RabbitMQ user | `opspilot` |
+| `RABBIT_PASS` | RabbitMQ password | `change-me-local-only` |
+| `OUTBOX_PUBLISH_INTERVAL_MS` | Interval of the pending event publisher | `1000` |
+| `OUTBOX_BATCH_SIZE` | Maximum number of events per batch | `100` |
+| `OUTBOX_PUBLISHER_CONFIRM_TIMEOUT` | Maximum wait for the RabbitMQ confirmation | `5s` |
+| `OUTBOX_CLEANUP_RETENTION` | How long published events stay in the Outbox before deletion (pending events are never deleted) | `7d` |
+| `OUTBOX_CLEANUP_INTERVAL_MS` | Interval of the published event cleanup | `3600000` |
+| `OUTBOX_CLEANUP_BATCH_SIZE` | Events deleted per transaction during cleanup | `1000` |
+| `MAIL_HOST` | SMTP server | `smtp.gmail.com` |
+| `MAIL_PORT` | SMTP port (STARTTLS) | `587` |
+| `MAIL_USERNAME` | SMTP user and sender | `dev@example.com` |
+| `MAIL_PASSWORD` | SMTP account password | `not-a-real-password` |
+| `APP_FRONTEND_URL` | URL used in activation links | `http://localhost:3000` |
+| `OLLAMA_BASE_URL` | Ollama URL as seen by the API in Compose | `http://ollama:11434` |
+| `OLLAMA_MODEL` | Ticket analysis model | `qwen2.5:3b` |
+| `OLLAMA_EMBEDDING_MODEL` | 768-dimension embedding model | `nomic-embed-text` |
+| `RAG_MIN_SIMILARITY` | Minimum similarity between `0` and `1` | `0.75` |
+| `BACKUP_RETENTION_DAYS` | Retention, in days, of the dumps created by the backup service | `14` |
+| `OPSPILOT_AWS_S3_ENABLED` | Enables ticket attachments (upload through a presigned S3 URL). With `false`, the `/api/v1/tickets/{ticketId}/attachments` endpoints do not exist and `GET /api/v1/features` returns `ticketAttachmentsEnabled: false` | `false` |
+| `OPSPILOT_JWT_SECRET` | JWT signing secret (HS256, at least 32 characters) | `change-me-local-only-jwt-secret-0123456789` |
+| `OPSPILOT_JWT_TTL` | Access token lifetime | `1h` |
+| `OPSPILOT_AWS_S3_BUCKET` | S3 bucket for attachments; required when `OPSPILOT_AWS_S3_ENABLED=true` | empty |
 
-O `.env` está ignorado pelo Git. Não armazene tokens, senhas reais ou outros segredos no `.env.example`.
+`.env` is ignored by Git. Do not store tokens, real passwords or other secrets in `.env.example`.
 
-Os tokens JWT são assinados com HS256 usando `OPSPILOT_JWT_SECRET`. Como o segredo vem da configuração, os tokens continuam válidos após reinicializações e entre réplicas. A API não inicia se o segredo estiver ausente ou tiver menos de 32 bytes. Em produção, use um valor aleatório (por exemplo, `openssl rand -base64 48`); trocá-lo invalida todos os tokens já emitidos. Na validação são verificados assinatura, expiração e o claim `iss` (`OPSPILOT_JWT_ISSUER`, padrão `opspilot`).
+JWTs are signed with HS256 using `OPSPILOT_JWT_SECRET`. Because the secret comes from configuration, tokens stay valid across restarts and replicas. The API does not start if the secret is missing or shorter than 32 bytes. In production, use a random value (for example, `openssl rand -base64 48`); changing it invalidates every token already issued. Validation checks the signature, the expiration and the `iss` claim (`OPSPILOT_JWT_ISSUER`, default `opspilot`).
 
-## Executando com Docker Compose
+## Running with Docker Compose
 
-Com o `.env` configurado, construa e inicie a API e suas dependências:
+With `.env` configured, build and start the API and its dependencies:
 
 ```bash
 docker compose up --build -d
 docker compose ps
 ```
 
-Na primeira execução, o serviço `ollama-init` baixa os modelos definidos no `.env`; esse processo pode levar alguns minutos. Acompanhe a inicialização com:
+On the first run, the `ollama-init` service pulls the models set in `.env`; this can take a few minutes. Follow the startup with:
 
 ```bash
 docker compose logs -f ollama-init app
 ```
 
-Serviços expostos:
+Exposed services:
 
-| Serviço | Endereço |
+| Service | Address |
 | --- | --- |
 | API | `http://localhost:8080` |
 | PostgreSQL | `localhost:5432` |
@@ -306,25 +306,25 @@ Serviços expostos:
 | RabbitMQ Management | `http://localhost:15672` |
 | Ollama | `http://localhost:11434` |
 
-O container da API só é considerado saudável quando o probe de readiness confirma a aplicação, o PostgreSQL e o RabbitMQ. Consulte o estado com `docker compose ps`.
+The API container is only considered healthy when the readiness probe confirms the application, PostgreSQL and RabbitMQ. Check the state with `docker compose ps`.
 
-Para parar os containers mantendo os volumes:
+To stop the containers and keep the volumes:
 
 ```bash
 docker compose down
 ```
 
-Para remover também os dados locais do PostgreSQL e os modelos do Ollama:
+To also remove the local PostgreSQL data and the Ollama models:
 
 ```bash
 docker compose down -v
 ```
 
-Esse último comando apaga os volumes de desenvolvimento.
+This last command deletes the development volumes.
 
-## Executando localmente
+## Running locally
 
-É possível executar somente a API na JVM local e manter a infraestrutura no Docker:
+You can run only the API on the local JVM and keep the infrastructure in Docker:
 
 ```bash
 cp .env.example .env
@@ -343,61 +343,61 @@ OLLAMA_BASE_URL=http://localhost:11434 \
 ./mvnw spring-boot:run
 ```
 
-O Flyway cria e atualiza o schema automaticamente. Para aguardar o download dos modelos antes de testar a análise de IA, use `docker compose logs -f ollama-init`.
+Flyway creates and updates the schema automatically. To wait for the model download before testing the AI analysis, use `docker compose logs -f ollama-init`.
 
-## Testes e compilação
+## Tests and build
 
-A suíte usa Testcontainers para iniciar PostgreSQL com pgvector e RabbitMQ. Por isso, o Docker deve estar ativo. As chamadas ao Ollama são simuladas nos testes e nenhum modelo de IA é baixado.
+The suite uses Testcontainers to start PostgreSQL with pgvector and RabbitMQ, so Docker must be running. Ollama calls are mocked in the tests and no AI model is downloaded.
 
-Executar os testes:
+Run the tests:
 
 ```bash
 ./mvnw test
 ```
 
-Executar a mesma verificação usada pelo CI, incluindo limpeza, compilação, testes e empacotamento:
+Run the same check as the CI, including clean, compile, tests and packaging:
 
 ```bash
 ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
 
-Gerar o pacote sem executar os testes:
+Build the package without running the tests:
 
 ```bash
 ./mvnw -DskipTests package
 ```
 
-O artefato é gerado em `target/opspilot-api-0.0.1-SNAPSHOT.jar`.
+The artifact is created at `target/opspilot-api-0.0.1-SNAPSHOT.jar`.
 
 ## Health checks
 
-O Actuator expõe somente informações de saúde e nunca inclui detalhes internos na resposta anônima:
+Actuator exposes only health information and never includes internal details in the anonymous response:
 
 ```bash
 curl --fail http://localhost:8080/actuator/health/liveness
 curl --fail http://localhost:8080/actuator/health/readiness
 ```
 
-- **Liveness** responde se o processo Spring está funcionando e não depende de PostgreSQL, RabbitMQ, SMTP ou Ollama.
-- **Readiness** responde `UP` somente quando a aplicação está pronta e as verificações de PostgreSQL e RabbitMQ estão saudáveis. Em indisponibilidade, responde HTTP 503.
+- **Liveness** reports whether the Spring process is working and does not depend on PostgreSQL, RabbitMQ, SMTP or Ollama.
+- **Readiness** reports `UP` only when the application is ready and the PostgreSQL and RabbitMQ checks are healthy. When they are unavailable, it returns HTTP 503.
 
-Somente `/actuator/health/liveness` e `/actuator/health/readiness` são públicos. O endpoint agregado `/actuator/health` continua protegido por autenticação. SMTP e Ollama não fazem parte de readiness porque não são necessários para aceitar todas as requisições síncronas da API.
+Only `/actuator/health/liveness` and `/actuator/health/readiness` are public. The aggregate `/actuator/health` endpoint stays protected by authentication. SMTP and Ollama are not part of readiness because they are not needed to accept every synchronous API request.
 
-## Backup e restauração do PostgreSQL
+## PostgreSQL backup and restore
 
-Os scripts em `scripts/` usam o formato customizado do PostgreSQL, permissões restritas e autenticação via ambiente, arquivo `.pgpass` ou service file. A senha não deve ser passada na linha de comando nem gravada em logs.
+The scripts in `scripts/` use the PostgreSQL custom format, restricted permissions and authentication through the environment, a `.pgpass` file or a service file. The password must not be passed on the command line or written to logs.
 
-### Gerar um backup
+### Create a backup
 
-Com a infraestrutura do Compose ativa, execute o serviço sob demanda (o profile `backup` não inicia automaticamente):
+With the Compose infrastructure running, run the on-demand service (the `backup` profile does not start automatically):
 
 ```bash
 docker compose --profile backup run --rm postgres-backup
 ```
 
-O dump validado é salvo em `backups/opspilot_<data-hora-UTC>.dump`. O script grava primeiro um `.partial`, valida o catálogo com `pg_restore --list` e só então faz o rename atômico. Arquivos incompletos são removidos e nunca recebem a extensão final. A retenção considera apenas dumps válidos do banco e usa `BACKUP_RETENTION_DAYS`.
+The validated dump is saved to `backups/opspilot_<UTC-date-time>.dump`. The script first writes a `.partial` file, validates the catalog with `pg_restore --list` and only then does the atomic rename. Incomplete files are removed and never get the final extension. Retention only considers valid dumps of the database and uses `BACKUP_RETENTION_DAYS`.
 
-Também é possível usar as ferramentas PostgreSQL instaladas no host:
+You can also use the PostgreSQL tools installed on the host:
 
 ```bash
 PGHOST=localhost \
@@ -409,11 +409,11 @@ BACKUP_RETENTION_DAYS=14 \
 ./scripts/backup-postgres.sh
 ```
 
-Configure a senha em `~/.pgpass` com permissão `0600` ou forneça `PGPASSWORD` somente no ambiente do processo. Use uma versão de `pg_dump` compatível com o servidor PostgreSQL 17; o container de backup já garante essa compatibilidade.
+Set the password in `~/.pgpass` with `0600` permissions, or provide `PGPASSWORD` only in the process environment. Use a `pg_dump` version compatible with the PostgreSQL 17 server; the backup container already ensures this compatibility.
 
-### Restaurar sem sobrescrever dados
+### Restore without overwriting data
 
-O restore recusa bancos com tabelas existentes, valida a disponibilidade do pgvector e não usa `--clean` nem `--create`. Crie deliberadamente um banco vazio com outro nome:
+The restore refuses databases with existing tables, checks that pgvector is available and does not use `--clean` or `--create`. Deliberately create an empty database with another name:
 
 ```bash
 set -a
@@ -428,49 +428,49 @@ docker compose --profile backup run --rm \
   /scripts/restore-postgres.sh /backups/opspilot_YYYYMMDDTHHMMSSZ.dump
 ```
 
-Sem `RESTORE_CONFIRMATION`, o script exige que a frase `RESTORE <banco>` seja digitada interativamente. Se o banco já possuir objetos, a operação é abortada antes do `pg_restore`.
+Without `RESTORE_CONFIRMATION`, the script requires the phrase `RESTORE <database>` to be typed interactively. If the database already has objects, the operation stops before `pg_restore`.
 
-### Validar um backup isoladamente
+### Validate a backup in isolation
 
-O comando abaixo cria um banco temporário com nome aleatório, restaura o arquivo em uma única transação, verifica tabelas e pgvector e remove somente esse banco temporário. `--yes` é obrigatório para autorizar esse ciclo isolado:
+The command below creates a temporary database with a random name, restores the file in a single transaction, checks the tables and pgvector, and removes only that temporary database. `--yes` is required to authorize this isolated cycle:
 
 ```bash
 docker compose --profile backup run --rm postgres-backup \
   /scripts/validate-postgres-backup.sh /backups/opspilot_YYYYMMDDTHHMMSSZ.dump --yes
 ```
 
-O arquivo `scripts/backup.cron.example` contém um exemplo desativado de agendamento. Copie-o conscientemente para o crontab do usuário de backup e ajuste caminhos e autenticação; ele não é ativado pelo projeto.
+The `scripts/backup.cron.example` file contains a disabled scheduling example. Copy it deliberately into the backup user's crontab and adjust paths and authentication; the project does not enable it.
 
-Backups locais não substituem cópias criptografadas em armazenamento externo, testes periódicos de recuperação, monitoramento das execuções e uma política de disaster recovery com RPO/RTO definidos.
+Local backups do not replace encrypted copies in external storage, periodic recovery tests, monitoring of the runs, and a disaster recovery policy with defined RPO/RTO.
 
-## Documentação da API
+## API documentation
 
-Com a aplicação em execução, a interface Swagger UI fica disponível em:
+With the application running, Swagger UI is available at:
 
 - `http://localhost:8080/swagger-ui.html`
 
-O documento OpenAPI em JSON pode ser consultado em:
+The OpenAPI document in JSON is available at:
 
 - `http://localhost:8080/v3/api-docs`
 
-Os endpoints públicos permitem criar uma organização, autenticar e ativar uma conta. Para os demais endpoints, obtenha o JWT em `POST /api/v1/auth/login` e use `Authorization: Bearer <token>` ou o botão **Authorize** no Swagger UI.
+The public endpoints let you create an organization, sign in and activate an account. For the other endpoints, get the JWT from `POST /api/v1/auth/login` and use `Authorization: Bearer <token>` or the **Authorize** button in Swagger UI.
 
-O perfil da conta autenticada é consultado em `GET /api/v1/auth/me`. O usuário pode alterar apenas seu nome em `PATCH /api/v1/users/me` e trocar a própria senha em `POST /api/v1/users/me/change-password`, informando a senha atual. Após trocar a senha, o frontend encerra a sessão e solicita novo login. Como os JWTs são stateless e não há revogação nesta etapa, tokens emitidos anteriormente podem continuar válidos até sua expiração.
+The authenticated account's profile is available at `GET /api/v1/auth/me`. Users can change only their own name with `PATCH /api/v1/users/me` and change their own password with `POST /api/v1/users/me/change-password`, providing the current password. After a password change, the frontend ends the session and asks for a new login. Since JWTs are stateless and there is no revocation at this stage, previously issued tokens may stay valid until they expire.
 
-## Integração contínua
+## Continuous integration
 
-O workflow **Backend CI** é executado em pushes para `main` e em pull requests destinados a `main`. Em um runner Ubuntu, ele:
+The **Backend CI** workflow runs on pushes to `main` and on pull requests targeting `main`. On an Ubuntu runner, it:
 
-1. configura o JDK 21 Temurin;
-2. restaura o cache de dependências do Maven;
-3. executa `clean verify` com o Maven Wrapper;
-4. compila, executa todos os testes e empacota a aplicação.
+1. sets up JDK 21 Temurin;
+2. restores the Maven dependency cache;
+3. runs `clean verify` with the Maven Wrapper;
+4. compiles, runs all tests and packages the application.
 
-Os testes de integração usam o Docker disponível no runner do GitHub Actions para criar seus próprios containers. O workflow não usa credenciais privadas nem baixa modelos do Ollama.
+The integration tests use the Docker available on the GitHub Actions runner to create their own containers. The workflow uses no private credentials and does not download Ollama models.
 
-## Testes end-to-end e demonstração local
+## End-to-end tests and local demo
 
-Os testes Playwright ficam no repositório `opspilot-front`. Para os cenários integrados, suba PostgreSQL e RabbitMQ e execute a API sem iniciar consumidores assíncronos; isso evita depender do Ollama e mantém autenticação, autorização, tickets e isolamento de tenants reais:
+The Playwright tests live in the `opspilot-front` repository. For the integrated scenarios, start PostgreSQL and RabbitMQ and run the API without starting the asynchronous consumers; this avoids depending on Ollama while keeping real authentication, authorization, tickets and tenant isolation:
 
 ```bash
 docker compose up -d postgres rabbitmq
@@ -486,6 +486,6 @@ SPRING_RABBITMQ_LISTENER_SIMPLE_AUTO_STARTUP=false \
 ./mvnw spring-boot:run
 ```
 
-Em outro terminal, siga a seção E2E do README do frontend. Cada teste integrado cria sua própria organização e dados, sem usar contas reais. O workflow manual **End-to-end tests** do frontend aceita o branch, tag ou commit do backend a validar.
+In another terminal, follow the E2E section of the frontend README. Each integrated test creates its own organization and data, without using real accounts. The frontend's manual **End-to-end tests** workflow accepts the backend branch, tag or commit to validate.
 
-Para uma demonstração completa, execute `docker compose up --build -d`, aguarde API e modelos ficarem saudáveis e inicie o frontend com `npm run dev`. Crie uma organização inicial pelo Swagger em `POST /api/v1/organizations`, autentique-se pela tela `/login` e então cadastre serviço, política de SLA e tickets pela interface. Essa sequência usa somente dados locais descartáveis; `docker compose down` preserva os volumes.
+For a full demo, run `docker compose up --build -d`, wait for the API and the models to become healthy, and start the frontend with `npm run dev`. Create an initial organization through Swagger with `POST /api/v1/organizations`, sign in on the `/login` page, and then register a service, an SLA policy and tickets through the UI. This sequence only uses disposable local data; `docker compose down` keeps the volumes.
