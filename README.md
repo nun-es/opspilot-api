@@ -2,6 +2,8 @@
 
 [![Backend CI](https://github.com/nun-es/opspilot-api/actions/workflows/ci.yml/badge.svg)](https://github.com/nun-es/opspilot-api/actions/workflows/ci.yml)
 
+**Current version:** [v1.0.0](https://github.com/nun-es/opspilot-api/releases/tag/v1.0.0). Web frontend: [OpsPilot Frontend v1.0.0](https://github.com/nun-es/opspilot-front/releases/tag/v1.0.0).
+
 ## Overview
 
 OpsPilot is an API for running technical support across multiple organizations. It brings together users, teams, managed services, SLA policies and tickets, and keeps each organization isolated by tenant.
