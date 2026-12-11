@@ -13,13 +13,23 @@ import org.springframework.stereotype.Component;
 public class OutboxPublisherScheduler {
 
     private final OutboxPublisher outboxPublisher;
+    private final OutboxCleanup outboxCleanup;
 
-    public OutboxPublisherScheduler(OutboxPublisher outboxPublisher) {
+    public OutboxPublisherScheduler(OutboxPublisher outboxPublisher, OutboxCleanup outboxCleanup) {
         this.outboxPublisher = outboxPublisher;
+        this.outboxCleanup = outboxCleanup;
     }
 
     @Scheduled(fixedDelayString = "${app.outbox.publish-interval-ms:1000}")
     public void publishPendingEvents() {
         outboxPublisher.publishPendingEvents();
+    }
+
+    @Scheduled(
+            initialDelayString = "${app.outbox.cleanup.interval-ms:3600000}",
+            fixedDelayString = "${app.outbox.cleanup.interval-ms:3600000}"
+    )
+    public void deletePublishedEvents() {
+        outboxCleanup.deletePublishedEvents();
     }
 }
