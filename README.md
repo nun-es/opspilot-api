@@ -36,7 +36,7 @@ flowchart LR
     usuarios["Usuários<br/>ADMIN, MANAGER, AGENT, CUSTOMER"]:::external
     frontend["opspilot-front<br/>(React + Vite)"]:::external
     opspilot["Sistema OpsPilot<br/>opspilot-api, PostgreSQL,<br/>RabbitMQ e Ollama"]:::internal
-    smtp["Servidor SMTP<br/>smtp.gmail.com"]:::external
+    smtp["Servidor SMTP<br/>MAIL_HOST"]:::external
     sqs{{"Amazon SQS<br/>(opcional)"}}:::queue
     s3[("Amazon S3<br/>(opcional)")]:::db
 
@@ -63,7 +63,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     frontend["opspilot-front<br/>(React + Vite)"]:::external
-    smtp["Servidor SMTP<br/>smtp.gmail.com"]:::external
+    smtp["Servidor SMTP<br/>MAIL_HOST"]:::external
 
     subgraph compose["docker-compose.yaml"]
         api["opspilot-api<br/>Spring Boot: REST, consumers e schedulers"]:::internal
@@ -250,6 +250,8 @@ O Docker Compose lê o `.env` automaticamente. Os valores versionados em `.env.e
 | `OUTBOX_CLEANUP_RETENTION` | Por quanto tempo eventos já publicados ficam no Outbox antes de serem apagados (pendentes nunca são apagados) | `7d` |
 | `OUTBOX_CLEANUP_INTERVAL_MS` | Intervalo da limpeza de eventos publicados | `3600000` |
 | `OUTBOX_CLEANUP_BATCH_SIZE` | Eventos apagados por transação na limpeza | `1000` |
+| `MAIL_HOST` | Servidor SMTP | `smtp.gmail.com` |
+| `MAIL_PORT` | Porta SMTP (STARTTLS) | `587` |
 | `MAIL_USERNAME` | Usuário e remetente SMTP | `dev@example.com` |
 | `MAIL_PASSWORD` | Senha da conta SMTP | `not-a-real-password` |
 | `APP_FRONTEND_URL` | URL usada nos links de ativação | `http://localhost:3000` |

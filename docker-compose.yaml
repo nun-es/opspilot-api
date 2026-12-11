@@ -17,7 +17,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U opspilot -d opspilot" ]
+      # $$ keeps Compose from interpolating: the container's own variables are used.
+      test: [ "CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"' ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -113,6 +114,8 @@ services:
 
       RAG_MIN_SIMILARITY: ${RAG_MIN_SIMILARITY}
 
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME}
       MAIL_PASSWORD: ${MAIL_PASSWORD}
 
