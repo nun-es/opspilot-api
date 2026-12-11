@@ -13,7 +13,6 @@ import org.springframework.amqp.rabbit.connection.CachingConnectionFactory.Confi
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.MessageRecoverer;
-import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
 import org.springframework.amqp.rabbit.retry.RepublishMessageRecovererWithConfirms;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
@@ -300,16 +299,13 @@ public class RabbitConfig {
 
     @Bean("ticketAiDlqRepublishRecoverer")
     public MessageRecoverer ticketAiDlqRepublishRecoverer(
-            RabbitTemplate rabbitTemplate
+            ConnectionFactory connectionFactory
     ) {
-        RepublishMessageRecoverer recoverer = new RepublishMessageRecoverer(
-                rabbitTemplate,
+        return republishToDeadLetterWithConfirms(
+                connectionFactory,
                 TICKET_AI_DEAD_LETTER_EXCHANGE,
                 TICKET_AI_DEAD_LETTER_ROUTING_KEY
         );
-        recoverer.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
-        recoverer.includeStackTrace(false);
-        return recoverer;
     }
 
     @Bean("ticketEmbeddingDlqRepublishRecoverer")
@@ -495,11 +491,8 @@ public class RabbitConfig {
             ConnectionFactory connectionFactory,
             @Qualifier("ticketAiRetryInterceptor") MethodInterceptor retryInterceptor
     ) {
-        SimpleRabbitListenerContainerFactory factory =
-                new SimpleRabbitListenerContainerFactory();
-        configurer.configure(factory, connectionFactory);
-        factory.setAdviceChain(retryInterceptor);
-        return factory;
+        return requeueingListenerContainerFactory(
+                configurer, connectionFactory, retryInterceptor);
     }
 
     /**
