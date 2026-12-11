@@ -34,7 +34,7 @@ Legenda: azul = componente interno; cinza tracejado = sistema externo; cilindro 
 ```mermaid
 flowchart LR
     usuarios["Usuários<br/>ADMIN, MANAGER, AGENT, CUSTOMER"]:::external
-    frontend["Web frontend<br/>(fora deste repositório)"]:::external
+    frontend["opspilot-front<br/>(React + Vite)"]:::external
     opspilot["Sistema OpsPilot<br/>opspilot-api, PostgreSQL,<br/>RabbitMQ e Ollama"]:::internal
     smtp["Servidor SMTP<br/>smtp.gmail.com"]:::external
     sqs{{"Amazon SQS<br/>(opcional)"}}:::queue
@@ -55,14 +55,14 @@ flowchart LR
 ```
 
 - **Usuários:** cada organização (tenant) tem administradores, gestores, agentes e clientes. Todo acesso é limitado ao tenant do JWT.
-- **Web frontend:** consome a API e recebe os links dos e-mails (`APP_FRONTEND_URL`). Não faz parte deste repositório.
+- **Web frontend:** consome a API e recebe os links dos e-mails (`APP_FRONTEND_URL`). Não faz parte deste repositório: o código está em [nun-es/opspilot-front](https://github.com/nun-es/opspilot-front).
 - **Amazon SQS e Amazon S3:** opcionais. O SQS pode transportar `TicketCreated`, e o S3 guarda anexos de tickets. O fluxo local padrão roda sem AWS.
 
 ### Containers
 
 ```mermaid
 flowchart LR
-    frontend["Web frontend<br/>(fora deste repositório)"]:::external
+    frontend["opspilot-front<br/>(React + Vite)"]:::external
     smtp["Servidor SMTP<br/>smtp.gmail.com"]:::external
 
     subgraph compose["docker-compose.yaml"]

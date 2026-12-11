@@ -208,7 +208,7 @@ O ticket e o evento são gravados juntos. A análise roda depois, de forma assí
 ```mermaid
 sequenceDiagram
     autonumber
-    actor frontend as Web frontend
+    actor frontend as opspilot-front (React + Vite)
     participant controller as TicketController
     participant ticketService as TicketService
     participant listener as OutboxEventListener
@@ -263,7 +263,7 @@ Este fluxo alimenta a base do RAG: cada ticket resolvido vira um embedding em `t
 ```mermaid
 sequenceDiagram
     autonumber
-    actor frontend as Web frontend
+    actor frontend as opspilot-front (React + Vite)
     participant controller as TicketController
     participant ticketService as TicketService
     participant listener as OutboxEventListener
@@ -307,7 +307,7 @@ Tickets ativos e semelhantes, do mesmo tenant e criados numa janela de tempo, s�
 ```mermaid
 sequenceDiagram
     autonumber
-    actor frontend as Web frontend
+    actor frontend as opspilot-front (React + Vite)
     participant incidentController as IncidentController
     participant realtime as IncidentRealtimeService
     participant rabbitmq as rabbitmq
