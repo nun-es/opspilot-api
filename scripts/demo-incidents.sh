@@ -19,6 +19,6 @@ create_ticket "Erro ao finalizar vendas no PDV" "O PDV falha na etapa de pagamen
 create_ticket "Transações estão sendo recusadas" "Autorizações de cartão retornam recusadas para diferentes clientes." | jq '{id,title}'
 create_ticket "Impressora do estoque sem papel" "A impressora de etiquetas do estoque precisa de reposição de papel." | jq '{id,title}'
 
-echo "Tickets criados. Aguarde o RabbitMQ/Ollama e consulte a sugestão real em:"
+echo "Tickets created. Wait for RabbitMQ/Ollama and check the real suggestion with:"
 echo "curl -H '$AUTH_HEADER' '$API_BASE/incidents?status=SUGGESTED'"
-echo "Confirme com: curl -X POST -H '$AUTH_HEADER' '$API_BASE/incidents/<ID>/confirm'"
+echo "Confirm with: curl -X POST -H '$AUTH_HEADER' '$API_BASE/incidents/<ID>/confirm'"

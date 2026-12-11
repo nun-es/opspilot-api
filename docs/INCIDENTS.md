@@ -1,25 +1,25 @@
-# Central de Incidentes
+# Incident Center
 
-## Correlação
+## Correlation
 
-O RAG de soluções continua usando `ticket_solution_embeddings`, exclusivo para tickets resolvidos. A Central usa a tabela separada `ticket_active_embeddings`; ao encerrar um ticket, sua entrada ativa é removida e o fluxo de solução existente continua responsável pelo embedding resolvido.
+The solutions RAG still uses `ticket_solution_embeddings`, which holds only resolved tickets. The Incident Center uses the separate `ticket_active_embeddings` table; when a ticket is closed, its active entry is removed and the existing solution flow stays responsible for the resolved embedding.
 
-Uma sugestão é criada somente quando há, por padrão, pelo menos 3 tickets ativos do mesmo tenant e serviço, abertos na janela de 24 horas e com similaridade cosseno mínima de 0,80. Esses valores são configuráveis por `INCIDENT_MINIMUM_TICKETS`, `INCIDENT_WINDOW_HOURS`, `INCIDENT_MIN_SIMILARITY`, `INCIDENT_MAX_CANDIDATES` e `INCIDENT_REQUIRE_SAME_SERVICE`. Similaridade é um sinal vetorial, não uma probabilidade.
+A suggestion is created only when there are, by default, at least 3 active tickets from the same tenant and service, opened within a 24-hour window and with a minimum cosine similarity of 0.80. These values can be configured with `INCIDENT_MINIMUM_TICKETS`, `INCIDENT_WINDOW_HOURS`, `INCIDENT_MIN_SIMILARITY`, `INCIDENT_MAX_CANDIDATES` and `INCIDENT_REQUIRE_SAME_SERVICE`. Similarity is a vector signal, not a probability.
 
-Eventos são processados de forma assíncrona pela fila `ticket.incident.correlation`. Hash de conteúdo evita regeneração desnecessária; constraints e um advisory lock transacional por tenant dão idempotência e serializam decisões concorrentes sem bloquear organizações diferentes. Falhas transitórias têm retry e seguem para `ticket.incident.correlation.dlq`. A criação/edição do ticket não depende do Ollama.
+Events are processed asynchronously through the `ticket.incident.correlation` queue. A content hash avoids unnecessary regeneration; constraints and a transactional advisory lock per tenant provide idempotency and serialize concurrent decisions without blocking other organizations. Transient failures are retried and then go to `ticket.incident.correlation.dlq`. Creating or editing a ticket does not depend on Ollama.
 
-Associações automáticas atualizam apenas sugestões (`SUGGESTED`). Um incidente já confirmado ou em investigação nunca recebe tickets automaticamente. Confirmação, rejeição, severidade, status e vínculos manuais são auditados.
+Automatic associations only update suggestions (`SUGGESTED`). An incident that is already confirmed or under investigation never receives tickets automatically. Confirmation, rejection, severity, status and manual links are audited.
 
-## Tempo real
+## Real time
 
-`GET /api/v1/incidents/stream` usa SSE autenticado. O frontend abre o stream com `fetch` e header Bearer, portanto o JWT não aparece na URL. Os emitters são separados por tenant. Em implantação com múltiplas réplicas, o fan-out em memória deve ser substituído por Redis ou pelo RabbitMQ para propagar eventos entre instâncias.
+`GET /api/v1/incidents/stream` uses authenticated SSE. The frontend opens the stream with `fetch` and a Bearer header, so the JWT does not appear in the URL. Emitters are separated by tenant. In a deployment with several replicas, the in-memory fan-out must be replaced by Redis or RabbitMQ to propagate events across instances.
 
-## Demonstração
+## Demo
 
-Com API, RabbitMQ, PostgreSQL/pgvector e Ollama ativos, configure um serviço com SLA HIGH e execute:
+With the API, RabbitMQ, PostgreSQL/pgvector and Ollama running, set up a service with a HIGH SLA and run:
 
 ```bash
 OPSPILOT_TOKEN=<jwt> OPSPILOT_SERVICE_ID=<uuid> ./scripts/demo-incidents.sh
 ```
 
-O script cria três relatos de falha de pagamento e um ticket de impressora não relacionado. Os dados passam pela API e pelo processamento assíncrono reais; não há mock de resposta.
+The script creates three payment failure reports and one unrelated printer ticket. The data goes through the real API and asynchronous processing; no response is mocked.

@@ -1,32 +1,32 @@
-# Arquitetura do OpsPilot API
+# OpsPilot API architecture
 
-Este documento detalha a arquitetura do OpsPilot API, do geral para o específico, seguindo a ideia do [C4 Model](https://c4model.com/). Os diagramas de contexto e de containers estão no [README](../README.md#arquitetura); aqui ficam os componentes, os fluxos principais e o modelo de dados.
+This document describes the OpsPilot API architecture, from the big picture to the details, following the idea of the [C4 Model](https://c4model.com/). The context and container diagrams are in the [README](../README.md#architecture); this document covers the components, the main flows and the data model.
 
-Os nomes nos diagramas são os mesmos do código (classes, filas, tabelas e serviços do `docker-compose.yaml`).
+The names in the diagrams match the code (classes, queues, tables and `docker-compose.yaml` services).
 
-## Sumário
+## Contents
 
-- [Legenda](#legenda)
-- [Componentes](#componentes)
-  - [Domínios e camadas](#domínios-e-camadas)
+- [Legend](#legend)
+- [Components](#components)
+  - [Domains and layers](#domains-and-layers)
   - [Transactional Outbox](#transactional-outbox)
-  - [Filas, consumers e DLQs](#filas-consumers-e-dlqs)
-- [Fluxos principais](#fluxos-principais)
-  - [Criação de ticket e análise de IA com RAG](#criação-de-ticket-e-análise-de-ia-com-rag)
-  - [Resolução de ticket e embedding da solução](#resolução-de-ticket-e-embedding-da-solução)
-  - [Correlação de incidentes e SSE](#correlação-de-incidentes-e-sse)
-- [Modelo de dados (núcleo)](#modelo-de-dados-núcleo)
+  - [Queues, consumers and DLQs](#queues-consumers-and-dlqs)
+- [Main flows](#main-flows)
+  - [Ticket creation and AI analysis with RAG](#ticket-creation-and-ai-analysis-with-rag)
+  - [Ticket resolution and solution embedding](#ticket-resolution-and-solution-embedding)
+  - [Incident correlation and SSE](#incident-correlation-and-sse)
+- [Data model (core)](#data-model-core)
 
-## Legenda
+## Legend
 
-Todos os diagramas usam as mesmas cores e formas. As setas indicam quem inicia a comunicação, e o rótulo diz o protocolo ou o mecanismo.
+All diagrams use the same colors and shapes. Arrows point from the side that starts the communication, and the label names the protocol or mechanism.
 
 ```mermaid
 flowchart LR
-    interno["Componente interno"]:::internal
-    externo["Sistema externo"]:::external
-    banco[("Banco ou armazenamento")]:::db
-    fila{{"Broker, exchange ou fila"}}:::queue
+    interno["Internal component"]:::internal
+    externo["External system"]:::external
+    banco[("Database or storage")]:::db
+    fila{{"Broker, exchange or queue"}}:::queue
 
     classDef internal fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
     classDef external fill:#f1f5f9,stroke:#64748b,color:#0f172a,stroke-dasharray:5 3
@@ -34,30 +34,30 @@ flowchart LR
     classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
 
-## Componentes
+## Components
 
-O projeto é um único módulo Maven e um único processo Spring Boot. Os consumers do RabbitMQ e do SQS e os jobs agendados rodam dentro do container `opspilot-api`. O código segue camadas: `controller` → `service` → `repository` → `model`. DTOs (`dto`) e mappers MapStruct (`mapper`) ficam entre controller e service, e as exceções de domínio são convertidas em `ProblemDetail` pelo `GlobalExceptionHandler`.
+The project is a single Maven module and a single Spring Boot process. The RabbitMQ and SQS consumers and the scheduled jobs run inside the `opspilot-api` container. The code follows layers: `controller` → `service` → `repository` → `model`. DTOs (`dto`) and MapStruct mappers (`mapper`) sit between controller and service, and `GlobalExceptionHandler` turns domain exceptions into `ProblemDetail`.
 
-### Domínios e camadas
+### Domains and layers
 
-Cada caixa agrupa os controllers e services de um domínio. As setas mostram dependências diretas entre domínios (chamada de método Java). Todos os domínios acessam o banco por `repository` e leem tenant e papéis do JWT por `security`; essas setas estão resumidas no grupo.
+Each box groups the controllers and services of one domain. Arrows show direct dependencies between domains (Java method calls). Every domain reaches the database through `repository` and reads the tenant and roles from the JWT through `security`; those arrows are drawn once, from the group.
 
 ```mermaid
 flowchart LR
-    messaging["messaging<br/>Outbox, producers,<br/>consumers e recoverers"]:::internal
+    messaging["messaging<br/>Outbox, producers,<br/>consumers and recoverers"]:::internal
 
-    subgraph dominios["Domínios (controller → service)"]
+    subgraph dominios["Domains (controller → service)"]
         direction TB
-        identidade["Identidade<br/>AuthController, UserController, OrganizationController<br/>AuthService, UserService, UserInvitationService,<br/>ProfileService, OrganizationService"]:::internal
-        catalogo["Catálogo<br/>TeamController, TeamMemberController,<br/>ManagedServiceController, SlaPolicyController<br/>TeamService, TeamMemberService,<br/>ManagedServiceService, SlaPolicyService"]:::internal
+        identidade["Identity<br/>AuthController, UserController, OrganizationController<br/>AuthService, UserService, UserInvitationService,<br/>ProfileService, OrganizationService"]:::internal
+        catalogo["Catalog<br/>TeamController, TeamMemberController,<br/>ManagedServiceController, SlaPolicyController<br/>TeamService, TeamMemberService,<br/>ManagedServiceService, SlaPolicyService"]:::internal
         tickets["Tickets<br/>TicketController, TicketAttachmentController, FeaturesController<br/>TicketService, TicketCommentService,<br/>TicketHistoryService, TicketAttachmentService"]:::internal
-        ia["IA de tickets (RAG)<br/>TicketAiController<br/>TicketAiService, TicketSimilarityService,<br/>TicketSolutionEmbeddingService, TicketAiAnalysisPersistenceService"]:::internal
-        incidentes["Incidentes<br/>IncidentController<br/>IncidentService, IncidentCorrelationService,<br/>IncidentContainmentCopilotService,<br/>IncidentContainmentPriorityService, IncidentRealtimeService"]:::internal
+        ia["Ticket AI (RAG)<br/>TicketAiController<br/>TicketAiService, TicketSimilarityService,<br/>TicketSolutionEmbeddingService, TicketAiAnalysisPersistenceService"]:::internal
+        incidentes["Incidents<br/>IncidentController<br/>IncidentService, IncidentCorrelationService,<br/>IncidentContainmentCopilotService,<br/>IncidentContainmentPriorityService, IncidentRealtimeService"]:::internal
         sla["SLA<br/>TicketSlaAlertController, SlaMonitoringScheduler<br/>SlaMonitoringService, SlaAlertProcessingService,<br/>SlaAlertFailureService, TicketSlaAlertService"]:::internal
         dashboard["Dashboard<br/>DashboardController, DashboardService"]:::internal
     end
 
-    subgraph infra["Infraestrutura"]
+    subgraph infra["Infrastructure"]
         direction TB
         security["security<br/>SecurityConfig, JwtService, CurrentUser,<br/>TicketAuthorizationPolicy"]:::internal
         aiPkg["ai<br/>AiProvider → OllamaAiProvider,<br/>OllamaEmbeddingProvider,<br/>OllamaIncidentContainmentProvider"]:::internal
@@ -76,10 +76,10 @@ flowchart LR
     incidentes -->|"TicketSimilarityService"| ia
     ia --> aiPkg
     incidentes --> aiPkg
-    tickets -->|"URL pré-assinada"| storage
+    tickets -->|"presigned URL"| storage
     sla --> mail
     dominios -->|"JWT, TicketAuthorizationPolicy"| security
-    dominios -->|"chamada Java"| repository
+    dominios -->|"Java call"| repository
 
     classDef internal fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
     classDef external fill:#f1f5f9,stroke:#64748b,color:#0f172a,stroke-dasharray:5 3
@@ -87,21 +87,21 @@ flowchart LR
     classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
 
-- **Identidade:** login, ativação de conta por convite, perfil e criação da organização (tenant).
-- **Catálogo:** equipes, membros, serviços gerenciados e políticas de SLA.
-- **Tickets:** ciclo de vida do ticket, comentários, histórico e anexos. Toda autorização passa pelo `TicketAuthorizationPolicy`. O `FeaturesController` informa se os anexos (S3) estão ativos.
-- **IA de tickets (RAG):** sugere prioridade, tipo e equipe com base em tickets resolvidos semelhantes. O agente aceita ou rejeita a sugestão.
-- **Incidentes:** agrupa tickets ativos semelhantes em incidentes sugeridos, gera recomendações de contenção e avisa os clientes por SSE.
-- **SLA:** detecta prazos estourados e envia alertas por e-mail.
-- **Dashboard:** consultas agregadas por tenant.
+- **Identity:** login, account activation by invitation, profile and organization (tenant) creation.
+- **Catalog:** teams, members, managed services and SLA policies.
+- **Tickets:** ticket lifecycle, comments, history and attachments. All authorization goes through `TicketAuthorizationPolicy`. `FeaturesController` reports whether attachments (S3) are enabled.
+- **Ticket AI (RAG):** suggests priority, type and team based on similar resolved tickets. The agent accepts or rejects the suggestion.
+- **Incidents:** groups similar active tickets into suggested incidents, generates containment recommendations and notifies clients through SSE.
+- **SLA:** detects missed deadlines and sends alerts by e-mail.
+- **Dashboard:** aggregated queries per tenant.
 
 ### Transactional Outbox
 
-Todo evento enviado ao broker é gravado primeiro no banco, na mesma transação da mudança que o gerou. Um job publica os eventos pendentes depois. Os alertas de SLA seguem a mesma ideia com a própria tabela `ticket_sla_alerts`.
+Every event sent to the broker is first stored in the database, in the same transaction as the change that produced it. A job publishes the pending events later. SLA alerts follow the same idea with their own `ticket_sla_alerts` table.
 
 ```mermaid
 flowchart LR
-    subgraph gravacao["Gravação (mesma transação da mudança)"]
+    subgraph gravacao["Write (same transaction as the change)"]
         ticketService["TicketService"]:::internal
         listener["OutboxEventListener<br/>BEFORE_COMMIT"]:::internal
         userService["UserService"]:::internal
@@ -109,9 +109,9 @@ flowchart LR
 
     outbox[("outbox_events")]:::db
 
-    subgraph publicacao["Publicação (agendada)"]
+    subgraph publicacao["Publishing (scheduled)"]
         scheduler["OutboxPublisherScheduler"]:::internal
-        publisher["OutboxPublisher<br/>retry com backoff"]:::internal
+        publisher["OutboxPublisher<br/>retry with backoff"]:::internal
         cleanup["OutboxCleanup"]:::internal
         rabbitPublisher["RabbitOutboxEventPublisher"]:::internal
         sqsProducer["SqsTicketCreatedProducer"]:::internal
@@ -120,7 +120,7 @@ flowchart LR
     exchange{{"opspilot.events"}}:::queue
     sqs{{"Amazon SQS"}}:::queue
 
-    subgraph slaOutbox["Alertas de SLA"]
+    subgraph slaOutbox["SLA alerts"]
         slaScheduler["SlaMonitoringScheduler"]:::internal
         slaAlerts[("ticket_sla_alerts")]:::db
         slaPublisher["SlaAlertPublisher"]:::internal
@@ -128,11 +128,11 @@ flowchart LR
 
     ticketService -->|"ApplicationEvent"| listener
     listener -->|"JDBC INSERT"| outbox
-    userService -->|"JDBC INSERT (convite)"| outbox
-    scheduler -->|"a cada 1s"| publisher
-    scheduler -->|"a cada 1h"| cleanup
+    userService -->|"JDBC INSERT (invitation)"| outbox
+    scheduler -->|"every 1s"| publisher
+    scheduler -->|"every 1h"| cleanup
     publisher -->|"JDBC FOR UPDATE SKIP LOCKED"| outbox
-    cleanup -->|"JDBC DELETE publicados antigos"| outbox
+    cleanup -->|"JDBC DELETE old published events"| outbox
     publisher -->|"destination = RABBITMQ"| rabbitPublisher
     publisher -->|"destination = SQS"| sqsProducer
     rabbitPublisher -->|"AMQP + publisher confirm"| exchange
@@ -147,14 +147,14 @@ flowchart LR
     classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
 
-- `TicketService` publica `TicketCreatedEvent`, `TicketResolvedEvent` e `TicketCorrelationRequestedEvent` como eventos do Spring. O `OutboxEventListener` grava cada um em `outbox_events` antes do commit.
-- `UserService` grava o convite (`user.invited`) direto pelo `OutboxEventRepository`.
-- Cada evento guarda seu destino. Só `TicketCreated` pode ir para o SQS (`OPSPILOT_TICKET_CREATED_PROVIDER=sqs`); os demais vão sempre para o RabbitMQ.
-- A entrega é pelo menos uma vez: o id do evento segue como `messageId` (RabbitMQ) ou atributo `eventId` (SQS), e os consumers são idempotentes.
+- `TicketService` publishes `TicketCreatedEvent`, `TicketResolvedEvent` and `TicketCorrelationRequestedEvent` as Spring events. `OutboxEventListener` stores each one in `outbox_events` before the commit.
+- `UserService` stores the invitation (`user.invited`) directly through `OutboxEventRepository`.
+- Each event keeps its destination. Only `TicketCreated` can go to SQS (`OPSPILOT_TICKET_CREATED_PROVIDER=sqs`); the others always go to RabbitMQ.
+- Delivery is at least once: the event id goes as the `messageId` (RabbitMQ) or the `eventId` attribute (SQS), and the consumers are idempotent.
 
-### Filas, consumers e DLQs
+### Queues, consumers and DLQs
 
-Todas as filas do RabbitMQ recebem mensagens da exchange direta `opspilot.events`. Cada caixa de fila mostra também a routing key e a DLQ.
+Every RabbitMQ queue receives messages from the `opspilot.events` direct exchange. Each queue box also shows the routing key and the DLQ.
 
 ```mermaid
 flowchart LR
@@ -196,14 +196,14 @@ flowchart LR
     classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
 
-- **RabbitMQ:** cada consumer tenta 3 vezes com backoff exponencial. Falhas permanentes, como credencial SMTP inválida nos e-mails, não são repetidas. Quando as tentativas acabam, ou na falha permanente, um `MessageRecoverer` republica a mensagem na DLQ. Para análise de IA e alertas de SLA, os recoverers (`TicketAiDeadLetterRecoverer`, `SlaAlertDeadLetterRecoverer`) também marcam o registro como `FAILED` antes de republicar.
-- **SQS:** a mensagem só é apagada depois do sucesso. Em caso de falha, ela volta à fila quando o visibility timeout expira. Depois de `maxReceiveCount` recebimentos, a própria AWS move a mensagem para a DLQ. A aplicação não cria a DLQ; ela só valida a `RedrivePolicy` no startup.
+- **RabbitMQ:** each consumer makes 3 attempts with exponential backoff. Permanent failures, such as invalid SMTP credentials for e-mails, are not retried. When the attempts run out, or on a permanent failure, a `MessageRecoverer` republishes the message to the DLQ. For AI analysis and SLA alerts, the recoverers (`TicketAiDeadLetterRecoverer`, `SlaAlertDeadLetterRecoverer`) also mark the record as `FAILED` before republishing.
+- **SQS:** the message is deleted only after success. On failure, it returns to the queue when the visibility timeout expires. After `maxReceiveCount` receives, AWS itself moves the message to the DLQ. The application does not create the DLQ; it only validates the `RedrivePolicy` at startup.
 
-## Fluxos principais
+## Main flows
 
-### Criação de ticket e análise de IA com RAG
+### Ticket creation and AI analysis with RAG
 
-O ticket e o evento são gravados juntos. A análise roda depois, de forma assíncrona. As chamadas ao Ollama acontecem fora de transações do banco.
+The ticket and the event are stored together. The analysis runs later, asynchronously. Ollama calls happen outside database transactions.
 
 ```mermaid
 sequenceDiagram
@@ -226,39 +226,39 @@ sequenceDiagram
     ticketService->>postgres: INSERT tickets, ticket_history (JDBC)
     ticketService->>listener: TicketCreatedEvent (ApplicationEvent)
     listener->>postgres: INSERT outbox_events (BEFORE_COMMIT)
-    Note over ticketService,postgres: COMMIT: ticket e evento na mesma transação
+    Note over ticketService,postgres: COMMIT: ticket and event in the same transaction
     controller-->>frontend: 201 Created
 
-    loop OutboxPublisherScheduler, a cada 1s
+    loop OutboxPublisherScheduler, every 1s
         publisher->>postgres: lockPendingForPublication (FOR UPDATE SKIP LOCKED)
         publisher->>rabbitmq: ticket.created via RabbitOutboxEventPublisher (AMQP + confirm)
-        publisher->>postgres: markPublished, ou markFailed com backoff
+        publisher->>postgres: markPublished, or markFailed with backoff
     end
-    Note over publisher,rabbitmq: Com provider SQS, o SqsTicketCreatedProducer envia ao Amazon SQS<br/>e o SqsTicketCreatedConsumer chama o mesmo TicketAiService.
+    Note over publisher,rabbitmq: With the SQS provider, SqsTicketCreatedProducer sends to Amazon SQS<br/>and SqsTicketCreatedConsumer calls the same TicketAiService.
 
     rabbitmq->>consumer: ticket.ai.analysis (AMQP)
     consumer->>aiService: analyze(ticketId, tenantId)
-    aiService->>postgres: prepare: reserva a análise (lease)
+    aiService->>postgres: prepare: reserves the analysis (lease)
     aiService->>similarity: findSimilarTickets
     similarity->>ollama: POST /api/embed (HTTP)
-    similarity->>postgres: busca por similaridade em ticket_solution_embeddings (pgvector)
-    aiService->>ollama: POST /api/generate com os tickets semelhantes (HTTP)
-    aiService->>postgres: complete: grava ticket_ai_analyses
+    similarity->>postgres: similarity search in ticket_solution_embeddings (pgvector)
+    aiService->>ollama: POST /api/generate with the similar tickets (HTTP)
+    aiService->>postgres: complete: stores ticket_ai_analyses
 
-    opt falha depois de 3 tentativas, ou falha permanente
+    opt failure after 3 attempts, or permanent failure
         consumer->>recoverer: recover
         recoverer->>postgres: markFailed
-        recoverer->>rabbitmq: republica em ticket.ai.analysis.dlq (AMQP)
+        recoverer->>rabbitmq: republishes to ticket.ai.analysis.dlq (AMQP + confirm)
     end
 ```
 
-- Na mesma transação da criação também é gravado um `TicketCorrelationRequestedEvent`, que inicia o [fluxo de correlação](#correlação-de-incidentes-e-sse).
-- Falhas transitórias são repetidas com backoff (1s, 2s, até 5s). `AiProviderPermanentException` e `TicketNotFoundException` vão direto ao recoverer.
-- O lease em `ticket_ai_analyses` impede que duas entregas da mesma mensagem processem o ticket ao mesmo tempo.
+- The same creation transaction also stores a `TicketCorrelationRequestedEvent`, which starts the [correlation flow](#incident-correlation-and-sse).
+- Transient failures are retried with backoff (1s, 2s, up to 5s). `AiProviderPermanentException` and `TicketNotFoundException` go straight to the recoverer.
+- The lease in `ticket_ai_analyses` prevents two deliveries of the same message from processing the ticket at the same time.
 
-### Resolução de ticket e embedding da solução
+### Ticket resolution and solution embedding
 
-Este fluxo alimenta a base do RAG: cada ticket resolvido vira um embedding em `ticket_solution_embeddings`, usado na busca do fluxo anterior.
+This flow feeds the RAG base: each resolved ticket becomes an embedding in `ticket_solution_embeddings`, used by the search in the previous flow.
 
 ```mermaid
 sequenceDiagram
@@ -277,7 +277,7 @@ sequenceDiagram
     frontend->>controller: POST /api/v1/tickets/{ticketId}/resolve (HTTP/REST + JWT)
     controller->>ticketService: resolveTicket
     ticketService->>postgres: UPDATE tickets, INSERT ticket_history (JDBC)
-    ticketService->>listener: TicketResolvedEvent e TicketCorrelationRequestedEvent
+    ticketService->>listener: TicketResolvedEvent and TicketCorrelationRequestedEvent
     listener->>postgres: INSERT outbox_events (BEFORE_COMMIT)
     Note over ticketService,postgres: COMMIT
     controller-->>frontend: 200 OK
@@ -285,24 +285,24 @@ sequenceDiagram
     publisher->>rabbitmq: ticket.resolved (AMQP + confirm)
     rabbitmq->>consumer: ticket.solution.embedding (AMQP)
     consumer->>embeddingService: indexTicket(tenantId, ticketId)
-    embeddingService->>postgres: transação curta: lê o ticket e compara hash e modelo
-    alt embedding já está atualizado
-        Note over embeddingService: nada a fazer
-    else embedding ausente ou desatualizado
-        embeddingService->>ollama: POST /api/embed (HTTP, fora de transação)
-        embeddingService->>postgres: transação curta: grava ticket_solution_embeddings
+    embeddingService->>postgres: short transaction: reads the ticket and compares hash and model
+    alt embedding is up to date
+        Note over embeddingService: nothing to do
+    else embedding missing or outdated
+        embeddingService->>ollama: POST /api/embed (HTTP, outside a transaction)
+        embeddingService->>postgres: short transaction: stores ticket_solution_embeddings
     end
 
-    opt falha depois de 3 tentativas
-        consumer->>rabbitmq: republica em ticket.solution.embedding.dlq (AMQP)
+    opt failure after 3 attempts
+        consumer->>rabbitmq: republishes to ticket.solution.embedding.dlq (AMQP)
     end
 ```
 
-- O hash do conteúdo e o nome do modelo evitam gerar o mesmo embedding de novo numa reentrega.
+- The content hash and the model name avoid generating the same embedding again on a redelivery.
 
-### Correlação de incidentes e SSE
+### Incident correlation and SSE
 
-Tickets ativos e semelhantes, do mesmo tenant e criados numa janela de tempo, são agrupados em um incidente sugerido. Os clientes conectados recebem só um sinal de atualização e consultam a API de novo.
+Similar active tickets from the same tenant, created within a time window, are grouped into a suggested incident. Connected clients only receive an update signal and query the API again.
 
 ```mermaid
 sequenceDiagram
@@ -318,54 +318,54 @@ sequenceDiagram
 
     frontend->>incidentController: GET /api/v1/incidents/stream (SSE + JWT)
     incidentController->>realtime: subscribe(tenantId)
-    realtime-->>frontend: evento "connected"
+    realtime-->>frontend: "connected" event
 
-    Note over rabbitmq: TicketCorrelationRequestedEvent passou pelo Outbox<br/>(criação, edição, mudança de status ou resolução do ticket)
+    Note over rabbitmq: TicketCorrelationRequestedEvent went through the Outbox<br/>(ticket creation, update, status change or resolution)
     rabbitmq->>consumer: ticket.incident.correlation (AMQP)
     consumer->>correlation: process(tenantId, ticketId)
-    correlation->>postgres: transação curta: lê o ticket e o embedding salvo
-    opt embedding ausente ou desatualizado
-        correlation->>ollama: POST /api/embed (HTTP, fora de transação)
+    correlation->>postgres: short transaction: reads the ticket and the stored embedding
+    opt embedding missing or outdated
+        correlation->>ollama: POST /api/embed (HTTP, outside a transaction)
     end
-    correlation->>postgres: lockTenant (serializa decisões do tenant)
-    correlation->>postgres: grava ticket_active_embeddings
+    correlation->>postgres: lockTenant (serializes the tenant's decisions)
+    correlation->>postgres: stores ticket_active_embeddings
     correlation->>postgres: findSimilarActive (pgvector)
-    alt grupo grande o bastante
-        correlation->>postgres: cria ou atualiza incidents, incident_tickets, incident_history
+    alt group large enough
+        correlation->>postgres: creates or updates incidents, incident_tickets, incident_history
         correlation->>realtime: publishAfterCommit
-    else ticket inativo ou sem tickets semelhantes
-        correlation->>postgres: remove das sugestões
+    else inactive ticket or no similar tickets
+        correlation->>postgres: removes it from suggestions
     end
     Note over correlation,postgres: COMMIT
-    realtime-->>frontend: evento "incident-updated" (sem dados do incidente)
+    realtime-->>frontend: "incident-updated" event (no incident data)
     frontend->>incidentController: GET /api/v1/incidents (HTTP/REST + JWT)
 ```
 
-- O evento SSE não carrega dados do incidente. O cliente busca a lista pela API REST, que aplica os filtros de acesso.
-- Se algum ticket do grupo já está num incidente `CONFIRMED` ou `INVESTIGATING`, a correlação não mexe nele: tickets só são associados automaticamente a incidentes `SUGGESTED`.
-- O fan-out do SSE fica em memória (`IncidentRealtimeService`). Com várias réplicas, um cliente só recebe eventos da réplica em que está conectado.
+- The SSE event carries no incident data. The client fetches the list through the REST API, which applies the access filters.
+- If any ticket in the group is already in a `CONFIRMED` or `INVESTIGATING` incident, correlation leaves it alone: tickets are only attached automatically to `SUGGESTED` incidents.
+- The SSE fan-out is kept in memory (`IncidentRealtimeService`). With several replicas, a client only receives events from the replica it is connected to.
 
-## Modelo de dados (núcleo)
+## Data model (core)
 
-Só as tabelas centrais. Todas têm `tenant_id`, e as chaves estrangeiras entre tabelas de domínio são compostas (`tenant_id`, `id`), o que impede relacionar registros de tenants diferentes. Ficam de fora, entre outras, `roles`, `user_roles`, `team_members`, `ticket_comments`, `ticket_history`, `ticket_attachments`, `ticket_sla_alerts` e as tabelas auxiliares de IA e incidentes.
+Only the core tables. All of them have a `tenant_id`, and the foreign keys between domain tables are composite (`tenant_id`, `id`), which prevents linking records from different tenants. Left out, among others: `roles`, `user_roles`, `team_members`, `ticket_comments`, `ticket_history`, `ticket_attachments`, `ticket_sla_alerts` and the auxiliary AI and incident tables.
 
 ```mermaid
 erDiagram
-    tenants ||--o{ users : "possui"
-    tenants ||--o{ teams : "possui"
-    tenants ||--o{ services : "possui"
-    tenants ||--o{ outbox_events : "possui"
-    services ||--o{ sla_policies : "define"
-    users ||--o{ tickets : "abre (requester_id)"
-    users |o--o{ tickets : "atende (assigned_user_id)"
-    teams |o--o{ tickets : "atende (assigned_team_id)"
-    services |o--o{ tickets : "afeta (service_id)"
-    sla_policies |o--o{ tickets : "aplica (sla_policy_id)"
-    tickets ||--o| ticket_ai_analyses : "analisado por"
-    tickets ||--o| ticket_solution_embeddings : "resolvido gera"
-    tickets ||--o| ticket_active_embeddings : "ativo gera"
-    tickets ||--o{ incident_tickets : "participa"
-    incidents ||--o{ incident_tickets : "agrupa"
+    tenants ||--o{ users : "owns"
+    tenants ||--o{ teams : "owns"
+    tenants ||--o{ services : "owns"
+    tenants ||--o{ outbox_events : "owns"
+    services ||--o{ sla_policies : "defines"
+    users ||--o{ tickets : "opens (requester_id)"
+    users |o--o{ tickets : "handles (assigned_user_id)"
+    teams |o--o{ tickets : "handles (assigned_team_id)"
+    services |o--o{ tickets : "affects (service_id)"
+    sla_policies |o--o{ tickets : "applies to (sla_policy_id)"
+    tickets ||--o| ticket_ai_analyses : "analyzed by"
+    tickets ||--o| ticket_solution_embeddings : "resolved produces"
+    tickets ||--o| ticket_active_embeddings : "active produces"
+    tickets ||--o{ incident_tickets : "takes part in"
+    incidents ||--o{ incident_tickets : "groups"
 
     tenants {
         uuid id PK

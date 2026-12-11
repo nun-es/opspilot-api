@@ -1,54 +1,54 @@
 # CLAUDE.md
 
-API multi-tenant de suporte técnico (tickets, SLA, incidentes) com triagem por IA (Ollama + RAG com pgvector). Detalhes operacionais estão no `README.md` e em `docs/INCIDENTS.md`; leia-os antes de mexer em mensageria, SQS ou incidentes.
+Multi-tenant technical support API (tickets, SLA, incidents) with AI triage (Ollama + RAG with pgvector). Operational details are in `README.md` and `docs/INCIDENTS.md`; read them before touching messaging, SQS or incidents.
 
-## Comandos
+## Commands
 
 ```bash
-./mvnw test                                                    # testes (exige Docker ativo: Testcontainers)
-./mvnw --batch-mode --no-transfer-progress clean verify        # mesmo comando do CI
-./mvnw -Dtest=TicketServiceTest test                           # uma classe
-make up-local                                                  # stack completa sem AWS
-make up                                                        # stack com override AWS (docker-compose.aws.yaml)
-make db-shell                                                  # psql no container
+./mvnw test                                                    # tests (requires a running Docker: Testcontainers)
+./mvnw --batch-mode --no-transfer-progress clean verify        # same command as the CI
+./mvnw -Dtest=TicketServiceTest test                           # a single class
+make up-local                                                  # full stack without AWS
+make up                                                        # stack with the AWS override (docker-compose.aws.yaml)
+make db-shell                                                  # psql in the container
 ```
 
 ## Stack
 
-Java 21, Spring Boot 4.1.1 (Web MVC, Data JPA, Security + OAuth2 Resource Server/JWT), PostgreSQL 17 + pgvector, Flyway, RabbitMQ, AWS SDK v2 (SQS, S3, opcionais), Ollama, MapStruct, Lombok, Springdoc, JUnit 5 + Mockito + Testcontainers.
+Java 21, Spring Boot 4.1.1 (Web MVC, Data JPA, Security + OAuth2 Resource Server/JWT), PostgreSQL 17 + pgvector, Flyway, RabbitMQ, AWS SDK v2 (SQS, S3, optional), Ollama, MapStruct, Lombok, Springdoc, JUnit 5 + Mockito + Testcontainers.
 
-## Estrutura (`com.opspilot`)
+## Structure (`com.opspilot`)
 
-- `controller` → `service` → `repository` → `model` (entidades JPA)
+- `controller` → `service` → `repository` → `model` (JPA entities)
 - `dto/request`, `dto/response`, `dto/ai`: `record`s
 - `mapper`: MapStruct
-- `security`: `CurrentUser` (lê `sub`, `tenantId`, `roles` do JWT); `security/ticket/TicketAuthorizationPolicy` centraliza autorização de tickets
-- `messaging`: outbox, producers/consumers RabbitMQ, `sqs/` (producer + consumer de `TicketCreated`), `recovery/` (DLQ)
-- `ai`: providers Ollama (análise, embeddings, contenção de incidentes)
-- `storage/s3`: anexos por URL pré-assinada
-- `exception`: uma exceção por caso de domínio; `exception/handler/GlobalExceptionHandler` mapeia para `ProblemDetail`
+- `security`: `CurrentUser` (reads `sub`, `tenantId`, `roles` from the JWT); `security/ticket/TicketAuthorizationPolicy` centralizes ticket authorization
+- `messaging`: outbox, RabbitMQ producers/consumers, `sqs/` (`TicketCreated` producer + consumer), `recovery/` (DLQ)
+- `ai`: Ollama providers (analysis, embeddings, incident containment)
+- `storage/s3`: attachments through presigned URLs
+- `exception`: one exception per domain case; `exception/handler/GlobalExceptionHandler` maps them to `ProblemDetail`
 
-## Convenções
+## Conventions
 
-- **Multi-tenancy é obrigatório**: todo acesso a dados filtra por tenant (`findByIdAndTenantId`, etc.), com `tenantId` vindo de `CurrentUser.getTenantId(jwt)`. Entidades implementam `TenantScoped`; use `validateSameTenant` ao relacionar recursos. Nunca confie em tenant vindo do corpo da requisição.
-- Autorização de tickets passa por `TicketAuthorizationPolicy`, não por checagens espalhadas nos services.
-- Entidades são ricas: construtor `protected` sem args, mutação por métodos de domínio (`assignTo`, `applySla`, ...), sem setters públicos.
-- Nova exceção de domínio → registrar o mapeamento no `GlobalExceptionHandler`.
-- Controllers: anotações OpenAPI (`@Operation`, `@ApiResponses` usando `#/components/responses/...`), `@SecurityRequirement(name = "bearerAuth")`, rotas em `/api/v1/...`.
-- Schema só via Flyway (`src/main/resources/db/migration/V<n>__descricao.sql`); Hibernate apenas valida. Nunca edite migration já aplicada; crie a próxima versão (última: V42; V29–V37 não existem).
-- Todo evento publicado no broker passa pelo Transactional Outbox (`outbox_events`), gravado na mesma transação: via `OutboxEventListener` (eventos de domínio com `BEFORE_COMMIT`) ou `OutboxEventRepository.save` direto no service. Nunca publique com `RabbitTemplate` a partir de services ou listeners `AFTER_COMMIT`. Novo tipo de evento → factory em `OutboxEvent`, conversão em `toMessage()` e routing key em `RabbitOutboxEventPublisher`. Consumers devem ser idempotentes (entrega pelo menos uma vez).
-- Features AWS são condicionais por propriedade (`OPSPILOT_AWS_SQS_ENABLED`, `OPSPILOT_AWS_S3_ENABLED`); o fluxo padrão local roda sem AWS.
-- Commits: Conventional Commits em inglês (`feat(sqs): ...`, `fix(api): ...`). Documentação (README/docs) em português.
+- **Multi-tenancy is mandatory**: every data access filters by tenant (`findByIdAndTenantId`, etc.), with `tenantId` coming from `CurrentUser.getTenantId(jwt)`. Entities implement `TenantScoped`; use `validateSameTenant` when relating resources. Never trust a tenant coming from the request body.
+- Ticket authorization goes through `TicketAuthorizationPolicy`, not through checks scattered across services.
+- Entities are rich: `protected` no-args constructor, changes through domain methods (`assignTo`, `applySla`, ...), no public setters.
+- New domain exception → register its mapping in `GlobalExceptionHandler`.
+- Controllers: OpenAPI annotations (`@Operation`, `@ApiResponses` using `#/components/responses/...`), `@SecurityRequirement(name = "bearerAuth")`, routes under `/api/v1/...`.
+- Schema only through Flyway (`src/main/resources/db/migration/V<n>__description.sql`); Hibernate only validates. Never edit a migration that was already applied; create the next version (latest: V43; V29–V37 do not exist).
+- Every event published to the broker goes through the Transactional Outbox (`outbox_events`), stored in the same transaction: through `OutboxEventListener` (domain events with `BEFORE_COMMIT`) or `OutboxEventRepository.save` directly in the service. Never publish with `RabbitTemplate` from services or `AFTER_COMMIT` listeners. New event type → factory in `OutboxEvent`, conversion in `toMessage()` and routing key in `RabbitOutboxEventPublisher`. Consumers must be idempotent (at-least-once delivery).
+- AWS features are conditional on properties (`OPSPILOT_AWS_SQS_ENABLED`, `OPSPILOT_AWS_S3_ENABLED`); the default local setup runs without AWS.
+- Commits: Conventional Commits in English (`feat(sqs): ...`, `fix(api): ...`). Documentation (README/docs) in English.
 
-## Testes
+## Tests
 
-- Testes unitários em `src/test/java/.../service` etc. com Mockito; integração com Testcontainers (`integration/PostgresTestConfiguration`, `RabbitTestContainer`).
-- Ollama e AWS são sempre mockados; testes não devem chamar serviços externos reais.
-- `src/test/resources/application.properties` desliga o scheduler do outbox (`app.outbox.scheduling-enabled=false`).
+- Unit tests in `src/test/java/.../service` etc. with Mockito; integration tests with Testcontainers (`integration/PostgresTestConfiguration`, `RabbitTestContainer`).
+- Ollama and AWS are always mocked; tests must not call real external services.
+- `src/test/resources/application.properties` turns off the outbox scheduler (`app.outbox.scheduling-enabled=false`).
 
-## Cuidados
+## Cautions
 
-- `.env` contém segredos locais e é ignorado pelo Git; exemplos só em `.env.example` (sem credenciais reais).
-- JWT: HS256 com segredo estável em `OPSPILOT_JWT_SECRET` (`JwtConfig`/`JwtProperties`). Controllers leem o principal como `Jwt` via `CurrentUser`; não há conversor que carregue o usuário do banco por requisição.
-- O SSE de incidentes (`/api/v1/incidents/stream`) faz fan-out em memória: não funciona entre múltiplas réplicas.
-- Mudanças em timeouts/lease do SQS têm invariantes validadas no startup (ver seção SQS do README).
+- `.env` holds local secrets and is ignored by Git; examples only in `.env.example` (no real credentials).
+- JWT: HS256 with a stable secret in `OPSPILOT_JWT_SECRET` (`JwtConfig`/`JwtProperties`). Controllers read the principal as a `Jwt` through `CurrentUser`; there is no converter that loads the user from the database on each request.
+- The incident SSE (`/api/v1/incidents/stream`) does an in-memory fan-out: it does not work across several replicas.
+- Changes to SQS timeouts/lease have invariants validated at startup (see the SQS section of the README).
