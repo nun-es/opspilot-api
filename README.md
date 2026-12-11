@@ -25,20 +25,86 @@ O fluxo de tickets inclui histórico de alterações, comentários, atribuição
 
 ## Arquitetura
 
+Os diagramas seguem a ideia do [C4 Model](https://c4model.com/), do geral para o detalhe. Aqui estão o contexto e os containers. Os componentes internos, os fluxos principais (criação de ticket com IA e RAG, embedding de soluções, correlação de incidentes com SSE) e o modelo de dados estão em [docs/architecture.md](docs/architecture.md).
+
+Legenda: azul = componente interno; cinza tracejado = sistema externo; cilindro verde = banco ou armazenamento; hexágono laranja = broker ou fila. As setas indicam quem inicia a comunicação, e o rótulo diz o protocolo.
+
+### Contexto
+
 ```mermaid
 flowchart LR
-    Client[Cliente HTTP] --> API[Spring Boot API]
-    API --> DB[(PostgreSQL + pgvector)]
-    DB -->|Transactional Outbox| Publisher[Publicador com retry]
-    Publisher -->|destino RABBITMQ| MQ[RabbitMQ]
-    Publisher -->|destino SQS| SQS[Amazon SQS Standard]
-    SQS --> Consumer[Consumer TicketCreated]
-    Consumer --> AI[Serviço de análise de IA]
-    MQ --> AI
-    AI --> Ollama[Ollama]
-    AI --> DB
-    MQ --> Mail[Consumidor de convites por e-mail]
+    usuarios["Usuários<br/>ADMIN, MANAGER, AGENT, CUSTOMER"]:::external
+    frontend["Web frontend<br/>(fora deste repositório)"]:::external
+    opspilot["Sistema OpsPilot<br/>opspilot-api, PostgreSQL,<br/>RabbitMQ e Ollama"]:::internal
+    smtp["Servidor SMTP<br/>smtp.gmail.com"]:::external
+    sqs{{"Amazon SQS<br/>(opcional)"}}:::queue
+    s3[("Amazon S3<br/>(opcional)")]:::db
+
+    usuarios -->|"HTTPS"| frontend
+    frontend -->|"HTTP/REST + JWT, SSE"| opspilot
+    frontend -->|"HTTPS (URL pré-assinada)"| s3
+    opspilot -->|"SMTP"| smtp
+    smtp -->|"e-mail de convite e alerta de SLA"| usuarios
+    opspilot -->|"AWS SDK (HTTPS)"| sqs
+    opspilot -->|"AWS SDK (HTTPS)"| s3
+
+    classDef internal fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef external fill:#f1f5f9,stroke:#64748b,color:#0f172a,stroke-dasharray:5 3
+    classDef db fill:#dcfce7,stroke:#15803d,color:#0f172a
+    classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
 ```
+
+- **Usuários:** cada organização (tenant) tem administradores, gestores, agentes e clientes. Todo acesso é limitado ao tenant do JWT.
+- **Web frontend:** consome a API e recebe os links dos e-mails (`APP_FRONTEND_URL`). Não faz parte deste repositório.
+- **Amazon SQS e Amazon S3:** opcionais. O SQS pode transportar `TicketCreated`, e o S3 guarda anexos de tickets. O fluxo local padrão roda sem AWS.
+
+### Containers
+
+```mermaid
+flowchart LR
+    frontend["Web frontend<br/>(fora deste repositório)"]:::external
+    smtp["Servidor SMTP<br/>smtp.gmail.com"]:::external
+
+    subgraph compose["docker-compose.yaml"]
+        api["opspilot-api<br/>Spring Boot: REST, consumers e schedulers"]:::internal
+        postgres[("postgres<br/>PostgreSQL 17 + pgvector")]:::db
+        rabbitmq{{"rabbitmq<br/>exchange opspilot.events"}}:::queue
+        ollama["ollama<br/>qwen2.5:3b e nomic-embed-text"]:::internal
+        ollamaInit["ollama-init<br/>baixa os modelos"]:::internal
+        backup["postgres-backup<br/>profile backup"]:::internal
+    end
+
+    subgraph aws["AWS (docker-compose.aws.yaml)"]
+        sqs{{"Amazon SQS<br/>fila Standard de TicketCreated"}}:::queue
+        sqsDlq{{"Amazon SQS DLQ<br/>provisionada fora da aplicação"}}:::queue
+        s3[("Amazon S3<br/>anexos de tickets")]:::db
+    end
+
+    frontend -->|"HTTP/REST + JWT, SSE"| api
+    frontend -->|"HTTPS PUT/GET (URL pré-assinada)"| s3
+    api -->|"JDBC"| postgres
+    api -->|"AMQP (publica e consome)"| rabbitmq
+    api -->|"HTTP /api/generate, /api/embed"| ollama
+    api -->|"SQS SendMessage, ReceiveMessage"| sqs
+    sqs -->|"RedrivePolicy (maxReceiveCount)"| sqsDlq
+    api -->|"S3 presign, HeadObject"| s3
+    api -->|"SMTP (STARTTLS)"| smtp
+    ollamaInit -->|"HTTP (pull dos modelos)"| ollama
+    backup -->|"pg_dump"| postgres
+
+    classDef internal fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef external fill:#f1f5f9,stroke:#64748b,color:#0f172a,stroke-dasharray:5 3
+    classDef db fill:#dcfce7,stroke:#15803d,color:#0f172a
+    classDef queue fill:#ffedd5,stroke:#c2410c,color:#0f172a
+```
+
+- **opspilot-api:** um único processo Spring Boot. Além da API REST, ele roda os consumers do RabbitMQ e do SQS e os jobs agendados (Outbox, limpeza do Outbox, monitoramento e publicação de alertas de SLA). Não há workers separados.
+- **postgres:** dados de domínio, embeddings (pgvector) e as tabelas de Outbox. O schema é versionado pelo Flyway.
+- **rabbitmq:** transporte padrão dos eventos assíncronos, com DLQs. As filas estão em [docs/architecture.md](docs/architecture.md#filas-consumers-e-dlqs).
+- **ollama:** gera as análises de IA e os embeddings. O `ollama-init` baixa os modelos antes de a API subir.
+- **postgres-backup:** job sob demanda, descrito em [Backup e restauração do PostgreSQL](#backup-e-restauração-do-postgresql).
+
+### Visão geral do funcionamento
 
 A API REST concentra autenticação, autorização e regras de negócio. Os dados de domínio possuem `tenant_id`, e as consultas usam o tenant presente no JWT para limitar o acesso à organização autenticada. O Flyway aplica as migrations na inicialização e o Hibernate valida o schema.
 
